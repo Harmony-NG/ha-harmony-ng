@@ -412,6 +412,30 @@ async def test_no_empty_catalog_over_unknown_exported_devices(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_no_empty_catalog_when_the_export_builds_nothing(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, tv: er.RegistryEntry
+) -> None:
+    """An export whose entities are gone builds an empty catalog: the repair says so too."""
+    plain_ha_device(bridge_hub, TV)
+    lamp = add(hass, "light.lamp", name="Lamp")
+    gone = add(hass, "light.gone", name="Gone")
+    with patch("homeassistant.helpers.instance_id.async_get", return_value="ab" * 16):
+        first = await set_up(hass, bridge_hub, exported=(lamp,))
+        await until(lambda: bridge_hub.answers)
+        await hass.config_entries.async_remove(first.entry_id)
+        await hass.async_block_till_done()
+        er.async_get(hass).async_remove("light.gone")
+        entry = await set_up(hass, bridge_hub, mapping={TV: tv}, exported=(gone,))
+        await until(lambda: issue(hass))
+        await hass.async_block_till_done()
+    assert len(bridge_hub.catalogs) == 1
+    assert bridge_hub.ha_devices
+    found = issue(hass)
+    assert found is not None
+    assert "keeps 1 device this" in found.translation_placeholders["error"]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_an_empty_catalog_over_devices_out_of_the_export(
     hass: HomeAssistant, bridge_hub: FakeBridgeHub, tv: er.RegistryEntry
 ) -> None:

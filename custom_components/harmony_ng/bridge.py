@@ -134,10 +134,15 @@ class HaBridge:
         """Return the exported devices the Hub keeps that this entry does not know.
 
         The Hub holds them for this instance, but the entry neither stored that it holds
-        devices (its store went with a removed entry) nor exports anything. An empty catalog
-        would take them out of the export (12.2), so the bridge never sends one over them.
+        devices (its store went with a removed entry) nor has a device to export: nothing
+        chosen, or nothing that builds. An empty catalog would take them out of the export
+        (12.2), so the bridge never sends one over them; the same test as `_async_send`.
         """
-        return 0 if self._hub_holds or self._export else self._hub_exported
+        if self._hub_holds or not self._hub_exported:
+            return 0
+        if self._export and self._instance is not None and self.build().devices:
+            return 0
+        return self._hub_exported
 
     def stores_us(self, instance: str | None) -> bool:
         """Return whether `instance`, the one the Hub stores, is this Home Assistant."""
