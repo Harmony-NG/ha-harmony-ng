@@ -2,7 +2,7 @@
 
 # Harmony NG Integration Architecture
 
-Design document for the Harmony NG custom integration. Last updated 2026-12-06.
+Design document for the Harmony NG custom integration. Last updated 2026-12-14.
 
 Written 2026-11-06. The section "As built" records where the implementation differs from the design.
 
@@ -263,8 +263,9 @@ again on a config_changed event. A missed-heartbeat watchdog marks the entry una
 **Config flow.** Steps: discovered Hub or manual host and port; optional Personal Access Token, validated by one status
 call; then the entry is created. Reauth flow for an invalidated token. Reconfigure flow for host, port and token.
 Options flow with reload for default activity and inter-command delay, the two options core users already have. Since
-0.1.17 the options open on a menu: these settings, still with a reload, and Export to Harmony-NG, which sends the
-bridge's catalog without one (see As built). Unique id is the Hub's stable id from the TXT record or status call, never
+0.1.17 the options open on a menu: these settings, still with a reload; Export to Harmony-NG, which sends the bridge's
+catalog without one; and Report state to Harmony-NG, which maps each Hub device whose state source is Home Assistant to
+an entity, also without a reload (see As built). Unique id is the Hub's stable id from the TXT record or status call, never
 the host.
 
 **Changing the address.** Host, port and token are settings of the config entry, never part of any identity. The
@@ -285,7 +286,8 @@ integration until it is published on PyPI. This satisfies the three Platinum rul
 
 **Repo layout.** custom_components/harmony_ng with __init__.py, config_flow.py, const.py, coordinator.py, entity.py,
 transport/ (__init__.py with the protocol, api.py), remote.py, select.py, sensor.py, binary_sensor.py, button.py,
-event.py, infrared.py, update.py, bridge.py and export.py (the Home Assistant bridge and its catalog, 0.1.17),
+event.py, infrared.py, update.py, switch.py and power.py (the power switch and the power steps it replays, 0.1.17),
+bridge.py and export.py (the Home Assistant bridge and its catalog, 0.1.17), report.py (device state reports, 0.1.17),
 diagnostics.py, repairs.py, services.py, icons.json, translations/en.json, quality_scale.yaml, brand/. tests/ mirror the
 modules with snapshot tests per platform.
 
@@ -327,6 +329,8 @@ entity registry.
 | --- | --- | --- | --- | --- | --- |
 | remote | Hub remote | activity state, inventory | Hub | main entity, name None | turn_on with activity, turn_off, send_command with device, delay_secs, hold_secs, num_repeats; attributes current_activity, activity_list, last_activity, activity_starting, devices_list as in core |
 | select | Activity | activity state, inventory | Hub | none | options PowerOff plus activity names, same as core |
+| select | Input | device state, inventory | Configured device | none, disabled by default | as built in 0.1.17: options are the device's input commands, and choosing one sends it; the current option is the input the Hub reports when it names one of them |
+| switch | Power | device state, inventory | Configured device | none, disabled by default | as built in 0.1.17: on or off as the Hub reports the device, else assumed; powers the device with the activity engine's steps, replayed by the integration; none for a device that is always on or cannot be powered both ways |
 | sensor | Activity state | orchestrator state | Hub | diagnostic | enum: idle, starting, running, stopping |
 | sensor | Firmware | status | Hub | diagnostic | harmony-ng version string |
 | sensor | Sleep timer | sleep_timer in the snapshot and its event | Hub | none | as built in 0.1.15: timestamp of the activity's power off by the Hub's sleep timer, unknown while none runs |
@@ -356,9 +360,12 @@ harmony_ng.sleep_timer (minutes, 0 cancels; 0.1.16).
 All target the Hub device and raise translated errors.
 
 Diagnostics redact the host, token and Bluetooth addresses and include the last snapshot, the connection state, the
-capabilities, the Hub version and the configured mDNS record. Repair issues cover: firmware too old for the event bus,
-legacy mode enabled on the Hub while our integration is configured, the Hub's MQTT discovery entities still present
-after discovery was turned off, and an entry migrated from MQTT without a Hub address.
+capabilities, the Hub version and the configured mDNS record; since 0.1.17 also the bridge's catalog counts and last
+answer, and the state reporter's devices, session, last answer and rejected entries. Repair issues cover: firmware too
+old for the event bus, legacy mode enabled on the Hub while our integration is configured, the Hub's MQTT discovery
+entities still present after discovery was turned off, and an entry migrated from MQTT without a Hub address. Since
+0.1.17 they also cover a Hub that takes no bridge from this entry (authentication off or no admin token), a Hub that is
+the bridge of another Home Assistant, a catalog the Hub refused, and state reports the Hub refused.
 
 ## Quality scale plan
 
@@ -467,7 +474,7 @@ pyharmonyng was free on 2026-11-06.
 
 ## As built
 
-Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last two paragraphs add 0.1.13
+Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last four paragraphs add 0.1.13
 and 0.1.17. The firmware specification's status table says which firmware parts are merged upstream, open or not posted
 yet.
 
@@ -527,7 +534,31 @@ registry changes, at most one changed catalog per 5 s, and handles every answer 
 `reason`; refusals raise repairs. Each `ha_command` runs as a service call, in order per device, answered within 1.5 s:
 "still running" after that, and "device busy" for a `step` still queued, which is dropped so a held key never steps
 after the release. Devices the Hub lists as exported get no device or entity in Home Assistant. It is tested against a
-fake Hub with the Hub side of section 12. State reports (step 3) and the remote (step 2) come later.
+fake Hub with the Hub side of section 12. State reports (step 3) follow below; the remote (step 2) comes later.
+
+**Power switch and input select (0.1.17).** Roadmap 4.7: each configured device gets a Power switch when the Hub's
+activity engine can power it on and off, and an Input select when it has input commands. Both are disabled by default
+and fed by the device state the Hub publishes (API.md 13.5: the snapshot's `device_state` and its event), never by
+polling. The Hub has no route that powers one device yet, so power.py replays the activity engine's steps: the device's
+power sequence, else PowerOn or PowerOff, else a power toggle, skipped when the device is known to be in the state asked
+for. A toggle just sent counts as the device's power for up to 10 s, so a second call does not toggle it back. The
+select's options are the device's input commands; its current option is the input the Hub reports when it names one of
+them. Harmony-NG roadmap 3.13 (a route that powers one device, capability `device_power`) and 3.14 (a list of inputs per
+device, capability `device_inputs`) will let the switch call the Hub and the select show the Hub's input names.
+
+**Device state reports (0.1.17).** Roadmap 4.1, step 3 of the bridge: report.py reports the state of Home Assistant
+entities to the Hub (API.md 13.4, firmware PR 436, capability `device_state_reports`). Two kinds of Hub devices take
+it: exported devices, whose state is their entity's, and plain Hub devices whose state source the user set to Home
+Assistant, each mapped to an entity in the options step Report state to Harmony-NG. Power follows a closed list: on,
+idle, playing, paused and buffering are on, off and standby are off, anything else is unknown. A media player also
+gives input, volume, muted, playing and app; lights, fans and covers give a level. One report holds every device:
+changes are gathered for 2 s, and a report goes at least every 30 s, at most once a second and at once after a connect.
+When the last device goes, one last empty report makes the Hub's copies unknown at once. While the Hub stores this Home
+Assistant instance, reports go only on the bridge's connection, so the bridge sends its catalog first. The bridge stops
+claiming its place as soon as the Hub stores no instance or another one, so a forget on the Hub is not undone, and it
+never sends an empty catalog over exported devices the entry no longer knows. Refusals raise a repair, a `500` is sent
+again after 5 s, and a change of the Hub's bridge status checks again at once. The fake Hub checks every report as the
+firmware's device_state.c does.
 
 ## Sources
 
@@ -555,3 +586,6 @@ fake Hub with the Hub side of section 12. State reports (step 3) and the remote 
   2026.11.0](https://raw.githubusercontent.com/home-assistant/core/2026.11.0/script/hassfest/quality_scale.py).
 - harmony-ng docs/API.md section 12, the Home Assistant bridge, at upstream
   [0c4b0a3](https://github.com/iranl/harmony-ng/commit/0c4b0a3ac6f04aed66a8ab2951b8138537b2ae5f).
+- harmony-ng docs/API.md sections 13.4 and 13.5, device state reports and reading the state, and
+  payload/source/device_state.c, at upstream
+  [2645873](https://github.com/iranl/harmony-ng/commit/264587331c030d6934229b140a6e586b1bb3afed), the merge of PR 436.
