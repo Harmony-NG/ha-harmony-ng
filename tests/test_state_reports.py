@@ -75,7 +75,7 @@ def test_media_player_entry() -> None:
         ("idle", "on"),
         ("paused", "on"),
         ("on", "on"),
-        ("buffering", "unknown"),
+        ("buffering", "on"),
         ("unknown", "unknown"),
         ("open", "unknown"),
     ],

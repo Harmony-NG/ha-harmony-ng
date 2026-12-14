@@ -56,8 +56,9 @@ MAX_APP: Final = 32
 
 # 13.4: text without control characters U+0000 to U+001F and U+007F to U+009F
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# The prompt's closed list (13.4): anything else is unknown, never invented
-POWER_ON_STATES: Final = frozenset({"on", "idle", "playing", "paused"})
+# A closed list (13.4): anything else is unknown, never invented. A media player that is
+# buffering is on and loading
+POWER_ON_STATES: Final = frozenset({"on", "idle", "playing", "paused", "buffering"})
 POWER_OFF_STATES: Final = frozenset({"off", "standby"})
 PLAYING_STATES: Final = frozenset({"playing", "paused", "idle"})
 
