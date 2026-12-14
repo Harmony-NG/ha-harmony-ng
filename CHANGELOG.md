@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-14
+
 ### Added
 
 - Export to Harmony-NG: an options step that turns Home Assistant entities into Hub devices,
@@ -21,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   roadmap 4.7). The switch powers the device as the Hub's activities do and shows the power the
   Hub reports for it (device state, firmware with `device_state`); the select sends the
   device's `Input<Name>` commands. Without a known state the switch's state is assumed.
-
 - Report state to Harmony-NG (Harmony-NG roadmap 4.1): Home Assistant reports the state of the
   exported entities, and of the plain Hub devices whose state source is Home Assistant, each
   from the entity chosen in a new options step. One report for every device, changes within
@@ -40,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `harmony_ng.bt_key` action no longer falls back to `POST /api/bt-key` while the
   WebSocket is down: the Hub has no such REST route. It fails at once with a connection error,
   as a press, hold or release already does.
+- The Hub's capabilities are read again at every reconnect, so the bridge and the state reports
+  see what a Hub updated while Home Assistant runs offers, without a reload of the entry.
 
 ## [0.1.16] - 2026-12-05
 
@@ -351,7 +354,8 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.16...HEAD
+[Unreleased]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.13...v0.1.14
