@@ -987,3 +987,101 @@ async def test_a_renamed_entity_is_followed(
     assert "light.desk" in reporter(entry)._entity_ids
     assert len(bridge_hub.catalogs) == 1
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_last_report_when_the_last_device_goes(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, tv: er.RegistryEntry, clock: list[float]
+) -> None:
+    """Rule 1: one report with no device makes the Hub's devices unknown at once; then nothing."""
+    plain_ha_device(bridge_hub, TV)
+    entry = await set_up(hass, bridge_hub, mapping={TV: tv})
+    await answered(entry, bridge_hub, 1)
+    assert bridge_hub.device_states[TV]["power"] == "on"
+    clock[0] += 1.1
+    bridge_hub.last_report_at = None
+    reporter(entry).async_set_mapping({})
+    await until(lambda: len(accepted(bridge_hub)) == 2)
+    await answered(entry, bridge_hub, 2)
+    assert accepted(bridge_hub)[1]["states"] == []
+    assert (bridge_hub.device_states[TV]["available"], bridge_hub.device_states[TV]["power"]) == (
+        False,
+        "unknown",
+    )
+    clock[0] += 31
+    later(hass, 31)
+    await hass.async_block_till_done()
+    assert len(bridge_hub.reports) == 2
+    assert reporter(entry)._unsub_timer is None
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_refused_last_report_is_not_repaired(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, tv: er.RegistryEntry, clock: list[float]
+) -> None:
+    """A last report refused, here 500: no repair, not sent again; the 90 s rule does it."""
+    plain_ha_device(bridge_hub, TV)
+    entry = await set_up(hass, bridge_hub, mapping={TV: tv})
+    await answered(entry, bridge_hub, 1)
+    clock[0] += 1.1
+    bridge_hub.last_report_at = None
+    bridge_hub.report_fails = True
+    reporter(entry).async_set_mapping({})
+    await answered(entry, bridge_hub, 2)
+    clock[0] += 6
+    later(hass, 6)
+    await hass.async_block_till_done()
+    assert len(bridge_hub.reports) == 2
+    assert issue(hass) is None
+    assert reporter(entry)._unsub_timer is None
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_no_last_report_off_the_bridge(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, tv: er.RegistryEntry, clock: list[float]
+) -> None:
+    """With our instance stored only the bridge may send it; none is claimed for it."""
+    plain_ha_device(bridge_hub, TV)
+    with patch("homeassistant.helpers.instance_id.async_get", return_value="ab" * 16):
+        bridge_hub.instance, bridge_hub.instance_name = "ab" * 16, "Home"
+        bridge_hub._refresh_snapshot()
+        entry = await set_up(hass, bridge_hub, mapping={TV: tv})
+        await until(lambda: accepted(bridge_hub))
+        await answered(entry, bridge_hub, 1)
+        # As after a reconnect, before the catalog's ack
+        entry.runtime_data.bridge._acked_here = False
+        clock[0] += 1.1
+        reporter(entry).async_set_mapping({})
+        later(hass, 0.1)
+        await hass.async_block_till_done()
+    assert len(bridge_hub.reports) == 1
+    assert len(bridge_hub.catalogs) == 1
+    assert not reporter(entry)._farewell
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_unanswered_last_report_is_not_sent_again(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    reports_transport: FakeTransport,
+    tv: er.RegistryEntry,
+    clock: list[float],
+) -> None:
+    """No answer to the last report: it is not sent again."""
+    entry = await set_up_fake(hass, mock_config_entry, {TV: tv.id})
+    await until(lambda: reporter(entry)._hub_knows)
+    calls: list[str] = []
+
+    async def unanswered(action: str, fields: Any, **_: Any) -> dict[str, Any]:
+        calls.append(action)
+        raise HarmonyNgConnectionError("no answer")
+
+    with patch.object(reports_transport, "bridge_request", unanswered):
+        clock[0] += 1.1
+        reporter(entry).async_set_mapping({})
+        await until(lambda: calls)
+        clock[0] += 6
+        later(hass, 6)
+        await hass.async_block_till_done()
+    assert calls == ["device_state"]
+    assert not reporter(entry)._farewell
+    await hass.config_entries.async_unload(entry.entry_id)

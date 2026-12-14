@@ -176,6 +176,9 @@ class StateReporter:
         self._sending = False
         self._again = False
         self._stopped = False
+        # The Hub holds devices of an accepted report (13.4 rule 1); the last report is due
+        self._hub_knows = False
+        self._farewell = False
         self._asked_bridge = False
         # The Hub's bridge status as last seen: the stored instance and the device counts
         self._bridge_seen: tuple[str | None, int, int] | None = None
@@ -250,14 +253,15 @@ class StateReporter:
         return sources
 
     def _wanted(self) -> bool:
-        # With no source the reporter says nothing: the Hub's 90 s rule makes the devices it
-        # reported unknown, as for a reporter that stops (13.4 rules 3 and 4)
-        return self.capable and bool(self.sources())
+        # With no source left the reporter sends one last report, with no device, then
+        # nothing more (13.4 rules 1 and 4)
+        return self.capable and (self._farewell or bool(self.sources()))
 
     @callback
     def _refresh(self) -> None:
         """Follow the entities of the current sources; stop when there is nothing to do."""
         self._bridge_changed()
+        had = bool(self._entity_ids)
         sources = self.sources() if self.capable else {}
         entity_ids = frozenset(source.entity_id for source in sources.values())
         if entity_ids != self._entity_ids:
@@ -270,11 +274,23 @@ class StateReporter:
                 )
             self._entity_ids = entity_ids
             self._schedule(COALESCE)
-        if not self._wanted():
-            self._cancel_timer()
+        if not sources:
+            if had and self.capable and self._hub_knows:
+                # Rule 1: a report with no device makes those the Hub has unknown at once,
+                # as when one of several leaves; the 90 s rule would take its time
+                self._farewell = True
+                self._schedule(0)
+            elif not self._farewell:
+                self._cancel_timer()
             self.bridge.async_need_bridge(needed=False)
             # Nothing is sent any more, so no report can clear a refusal: it ends here
             self._clear_refusal()
+
+    @callback
+    def _end_farewell(self) -> None:
+        """The last report went, or cannot: nothing more is sent."""
+        self._farewell = False
+        self._refresh()
 
     @callback
     def _bridge_changed(self) -> None:
@@ -374,6 +390,11 @@ class StateReporter:
         status = self.coordinator.data.ha_bridge if self.coordinator.data else None
         stored = status.instance.lower() if status is not None and status.instance else None
         if status is not None and stored is not None:
+            if self._farewell and not self.bridge.is_bridge:
+                # Only the bridge may send it, and none is claimed for a last report: the
+                # Hub's 90 s rule makes the devices unknown
+                self._end_farewell()
+                return
             if stored != (await self.bridge.async_instance()).lower():
                 # 13.4: another instance is the bridge; it alone may report as ha
                 self._refused(f"Home Assistant instance {status.name} ({stored}) is the bridge")
@@ -422,7 +443,10 @@ class StateReporter:
                 reply = await transport.post_device_state(report)
         except HarmonyNgError as err:
             _LOGGER.debug("Device state report not answered: %s", err)
-            if transport.connected:
+            if self._farewell and not states:
+                # The last report is not sent again: the Hub's 90 s rule does the same
+                self._end_farewell()
+            elif transport.connected:
                 # No answer while the socket stays up: the Hub's 90 s rule must not run out.
                 # It may have taken the report, so the second counts from now
                 self._last_sent = self._clock()
@@ -470,6 +494,12 @@ class StateReporter:
                     )
             self.rejected = rejected
             self._clear_refusal()
+            self._hub_knows = bool(states)
+            if not states:
+                # The last report, with no device: nothing more
+                self._end_farewell()
+                return
+            self._farewell = False
             # Rule 3: at least every 30 s, so counted from the send, not the answer
             self._schedule(max(0.0, sent_at + HEARTBEAT - self._clock()))
             return
@@ -488,6 +518,12 @@ class StateReporter:
             retry = reply.get("retry_after")
             self._cancel_timer()
             self._schedule(float(retry) if isinstance(retry, int | float) else MIN_INTERVAL)
+            return
+        if self._farewell and not states:
+            # A refused last report: no repair, as nothing is reported any more; the Hub's
+            # 90 s rule makes the devices unknown
+            _LOGGER.debug("Last device state report refused: %s", reply.get("error"))
+            self._end_farewell()
             return
         self._refused(f"{code}: {reply.get('error') or 'refused'}")
         if code == 500:
