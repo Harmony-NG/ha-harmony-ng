@@ -321,6 +321,54 @@ async def test_turn_on_and_off(
 
 
 @enabled
+async def test_a_call_that_waited_finds_no_power_commands(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    """A call queued behind another finds the device can no longer be powered: nothing is sent.
+
+    Home Assistant skips an unavailable entity, so only a call that waits for the lock while
+    the inventory changes gets here.
+    """
+    coordinator = init_integration.runtime_data.coordinator
+    started, release = asyncio.Event(), asyncio.Event()
+    original = fake_transport.send_step
+
+    async def slow(*args: Any, **kwargs: Any) -> None:
+        await original(*args, **kwargs)
+        started.set()
+        await release.wait()
+
+    async def call(service: str) -> None:
+        await hass.services.async_call(
+            SWITCH_DOMAIN, service, {ATTR_ENTITY_ID: SOUNDBAR_POWER}, blocking=True
+        )
+
+    with patch.object(fake_transport, "send_step", slow):
+        first = asyncio.ensure_future(call(SERVICE_TURN_ON))
+        await started.wait()
+        second = asyncio.ensure_future(call(SERVICE_TURN_OFF))
+        # The second call waits for the first one's lock
+        for _ in range(20):
+            await asyncio.sleep(0)
+        inventory = coordinator.data.inventory
+        coordinator.async_set_updated_data(
+            replace(
+                coordinator.data,
+                inventory=Inventory(
+                    tuple(
+                        replace(d, commands=(), command_ids=()) if d.id == SOUNDBAR else d
+                        for d in inventory.devices
+                    )
+                ),
+            )
+        )
+        release.set()
+        await asyncio.gather(first, second)
+    assert fake_transport.commands() == [step(SOUNDBAR, "PowerOn")]
+    assert hass.states.get(SOUNDBAR_POWER).state == "unavailable"
+
+
+@enabled
 async def test_a_toggle_just_sent_is_not_sent_again(
     hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
 ) -> None:
