@@ -134,6 +134,8 @@ async def test_commands(client: HarmonyNgClient, hub: FakeHub) -> None:
     await client.cancel_activity()
     await client.send_command("70321456", "VolumeUp")
     await client.send_command("70321456", "VolumeUp", port=2, repeats=3)
+    await client.bt_connect()
+    await client.bt_disconnect("AA:BB:CC:DD:EE:FF")
     await client.rf_wake(1)
     await client.rf_sleep(0)
     await client.push_config()
@@ -148,6 +150,8 @@ async def test_commands(client: HarmonyNgClient, hub: FakeHub) -> None:
             "/api/ir-send",
             {"deviceId": "70321456", "command": "VolumeUp", "repeats": 3, "port": 2},
         ),
+        ("POST", "/api/bt-connect", {}),
+        ("POST", "/api/bt-disconnect", {"bdaddr": "AA:BB:CC:DD:EE:FF"}),
         ("POST", "/api/rf/wake?slot=1", {}),
         ("POST", "/api/rf/sleep?slot=0", {}),
         ("POST", "/api/rf/push-config", {}),
