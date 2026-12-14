@@ -96,6 +96,8 @@
         'settings': 1762380000,
       }),
       'connected': True,
+      'device_state': dict({
+      }),
       'ha_bridge': None,
       'hub': dict({
         'api_version': 2,
@@ -129,6 +131,13 @@
       'inventory': dict({
         'devices': list([
           dict({
+            'command_ids': list([
+              None,
+              None,
+              None,
+              None,
+              None,
+            ]),
             'commands': list([
               'PowerToggle',
               'VolumeUp',
@@ -152,6 +161,12 @@
             'type': 'Television',
           }),
           dict({
+            'command_ids': list([
+              None,
+              None,
+              None,
+              None,
+            ]),
             'commands': list([
               'PowerOn',
               'PowerOff',
@@ -174,6 +189,11 @@
             'type': 'Audio',
           }),
           dict({
+            'command_ids': list([
+              None,
+              None,
+              None,
+            ]),
             'commands': list([
               'Home',
               'Select',

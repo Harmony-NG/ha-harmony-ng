@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commands as service calls, each answered within 1.5 seconds. Repairs say when the Hub
   refuses the export. Needs firmware with the bridge, authentication on and an admin token;
   nothing changes for entries that export nothing.
+- A Power switch and an Input select per configured device, disabled by default (Harmony-NG
+  roadmap 4.7). The switch powers the device as the Hub's activities do and shows the power the
+  Hub reports for it (device state, firmware with `device_state`); the select sends the
+  device's `Input<Name>` commands. Without a known state the switch's state is assumed.
 
 - Report state to Harmony-NG (Harmony-NG roadmap 4.1): Home Assistant reports the state of the
   exported entities, and of the plain Hub devices whose state source is Home Assistant, each
@@ -30,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Harmony-NG. Saving the settings keeps the export and the state mapping.
 - A remote that reports its unit id for the first time is re-keyed in place: it keeps its
   device and entities, and the entry no longer reloads (Harmony-NG roadmap 4.8).
+
+### Fixed
+
+- The `harmony_ng.bt_key` action no longer falls back to `POST /api/bt-key` while the
+  WebSocket is down: the Hub has no such REST route. It fails at once with a connection error,
+  as a press, hold or release already does.
 
 ## [0.1.16] - 2026-12-05
 

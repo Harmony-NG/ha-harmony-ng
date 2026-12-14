@@ -145,3 +145,21 @@ async def test_post_device_state(client: HarmonyNgClient, hub: FakeHub) -> None:
     }
     hub.responses["/api/device-state"] = (500, None)
     assert await client.post_device_state(example["request"]) == {"ok": False, "code": 500}
+
+
+def test_steps_and_commands_keep_their_ids() -> None:
+    """A step's commandId, transport and plugin (parse_steps); each command's id, in order."""
+    step = PowerStep.from_json(
+        {"command": "Power", "commandId": "c_1", "transport": "ir", "plugin": "p1", "delay": 9}
+    )
+    assert (step.command_id, step.transport, step.plugin) == ("c_1", "ir", "p1")
+    assert PowerStep.from_json({"command": "Power", "commandId": ""}).command_id is None
+    device = Device.from_json(
+        {"id": "4", "commands": [{"name": "Power", "id": "c_1"}, {"name": "Mute"}, "junk"]}
+    )
+    assert device.commands == ("Power", "Mute")
+    assert device.command_ids == ("c_1", None)
+    # The firmware's recorded inventory has an id on every command
+    recorded = Inventory.from_json(load_json("device_state/inventory"))
+    assert all(len(d.command_ids) == len(d.commands) for d in recorded.devices)
+    assert all(command_id for d in recorded.devices for command_id in d.command_ids)

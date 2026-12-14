@@ -22,7 +22,6 @@ from .models import (
     HelpResult,
     HubStatus,
     Inventory,
-    KeyAction,
     RfStatus,
     SleepTimer,
     UpdateStatus,
@@ -291,14 +290,13 @@ class HarmonyNgClient:
             {"frequency": frequency, "timings": list(timings), "port": port, "repeats": repeats},
         )
 
-    async def bt_key(
-        self, key: str, *, action: KeyAction = KeyAction.TAP, target: str | None = None
-    ) -> None:
-        """Send a Bluetooth HID key to the connected host, or to `target`."""
-        body: dict[str, Any] = {"key": key, "keyAction": action.value}
-        if target is not None:
-            body["target"] = target
-        await self._post("/api/bt-key", body)
+    async def bt_connect(self, bdaddr: str | None = None) -> None:
+        """Connect to a paired Bluetooth host; without `bdaddr` the default host (6.4)."""
+        await self._post("/api/bt-connect", {"bdaddr": bdaddr} if bdaddr else {})
+
+    async def bt_disconnect(self, bdaddr: str | None = None) -> None:
+        """Close a Bluetooth host link; without `bdaddr` every connected host (6.4)."""
+        await self._post("/api/bt-disconnect", {"bdaddr": bdaddr} if bdaddr else {})
 
     async def rf_wake(self, slot: int) -> None:
         """Wake the remote's screen in that slot."""

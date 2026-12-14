@@ -215,12 +215,45 @@ class ApiTransport:
         """Send raw infrared timings over REST."""
         await self._client.ir_raw(frequency, timings, port=port, repeats=repeats)
 
+    async def send_step(
+        self,
+        device_id: str,
+        command: str,
+        *,
+        command_id: str | None,
+        transport: str | None,
+        plugin: str | None,
+        hold_secs: float,
+    ) -> None:
+        """Send one step of a power sequence on the socket, which alone takes all its fields."""
+        if self._listener is None or not self._listener.connected:
+            raise HarmonyNgConnectionError("the WebSocket is not connected")
+        await self._listener.send_command(
+            device_id,
+            command,
+            command_id=command_id,
+            transport=transport,
+            plugin=plugin,
+            hold_secs=hold_secs,
+        )
+
+    async def bt_connect(self) -> None:
+        """Connect the default Bluetooth host, over REST."""
+        await self._client.bt_connect()
+
+    async def bt_disconnect(self) -> None:
+        """Close every Bluetooth host link, over REST."""
+        await self._client.bt_disconnect()
+
     async def bt_key(self, key: str, action: KeyAction, target: str | None) -> None:
-        """Send a Bluetooth HID key."""
-        if self._listener is not None and self._listener.connected:
-            await self._listener.bt_key(key, action=action, target=target)
-            return
-        await self._client.bt_key(key, action=action, target=target)
+        """Send a Bluetooth HID key on the socket.
+
+        There is no REST route for it: `/api/bt-key` in the role list only lets a `user`
+        send the socket action (API.md 11.5).
+        """
+        if self._listener is None or not self._listener.connected:
+            raise HarmonyNgConnectionError("Bluetooth keys need the WebSocket")
+        await self._listener.bt_key(key, action=action, target=target)
 
     async def rf_wake(self, slot: int) -> None:
         """Wake the remote in a slot."""
