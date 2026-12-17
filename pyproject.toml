@@ -12,7 +12,7 @@ authors = [{ name = "alexdelprete" }]
 "Bug Tracker" = "https://github.com/Harmony-NG/ha-harmony-ng/issues"
 
 # <!-- BEGIN SHARED:repo-sync -->
-# Synced by repo-sync on 2026-11-24
+# Synced by repo-sync on 2026-12-17
 
 # Development dependencies, shared across the fleet. The pins come from the
 # template repo (requirements-fleet-pins.txt and [tool.repo-sync.tool-versions]);
@@ -34,7 +34,6 @@ dev = [
     "pytest-homeassistant==2026.11.3",
     "pytest-timeout",
     "infrared-protocols==10.5.0",
-    "aiohasupervisor==0.8.1",
 ]
 
 [dependency-groups]
@@ -56,7 +55,6 @@ pytest = [
 dev = [
     "homeassistant>=2026.11.0",
     "infrared-protocols==10.5.0",
-    "aiohasupervisor==0.8.1",
     { include-group = "lint" },
     { include-group = "pytest" },
 ]
