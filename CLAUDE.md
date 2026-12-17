@@ -202,28 +202,28 @@ The project has 3 CI workflows: **Lint**, **Tests**, and **Validate**.
 **List recent workflow runs:**
 
 ```bash
-gh run list --repo alexdelprete/ha-harmony-ng --limit 5
+gh run list --repo Harmony-NG/ha-harmony-ng --limit 5
 ```
 
 **Get workflow status for a specific run:**
 
 ```bash
-gh run view <run_id> --repo alexdelprete/ha-harmony-ng
+gh run view <run_id> --repo Harmony-NG/ha-harmony-ng
 ```
 
 **Get test coverage from Tests workflow logs:**
 
 ```bash
-gh run view <run_id> --repo alexdelprete/ha-harmony-ng --log 2>&1 | grep "TOTAL"
+gh run view <run_id> --repo Harmony-NG/ha-harmony-ng --log 2>&1 | grep "TOTAL"
 ```
 
 **Quick one-liner to get latest Tests run coverage:**
 
 ```bash
 # Get latest Tests run ID and fetch coverage
-gh run list --repo alexdelprete/ha-harmony-ng --limit 5 | grep Tests
+gh run list --repo Harmony-NG/ha-harmony-ng --limit 5 | grep Tests
 # Then use the run ID from the output
-gh run view <run_id> --repo alexdelprete/ha-harmony-ng --log 2>&1 | grep "TOTAL"
+gh run view <run_id> --repo Harmony-NG/ha-harmony-ng --log 2>&1 | grep "TOTAL"
 ```
 
 ### Waiting for CI and Pull Requests
@@ -237,10 +237,10 @@ gh run view <run_id> --repo alexdelprete/ha-harmony-ng --log 2>&1 | grep "TOTAL"
 
 ```bash
 # Merged, closed, reopened, ready for review or converted to draft
-gh event listen --resource https://github.com/alexdelprete/ha-harmony-ng/pull/<n> \
+gh event listen --resource https://github.com/Harmony-NG/ha-harmony-ng/pull/<n> \
   --event com.github.pull_request.state.changed.v1
 # One check suite (one CI workflow) on the head commit finished
-gh event listen --resource https://github.com/alexdelprete/ha-harmony-ng/pull/<n> \
+gh event listen --resource https://github.com/Harmony-NG/ha-harmony-ng/pull/<n> \
   --event com.github.pull_request.check_suite.status.changed.v1
 ```
 
@@ -254,16 +254,16 @@ enabled for this account`), fall back to watching the PR's checks (every check, 
 that are not workflow runs, such as `codecov/patch`), then read its state once:
 
 ```bash
-gh pr checks <n> --repo alexdelprete/ha-harmony-ng --watch --fail-fast
-gh pr view <n> --repo alexdelprete/ha-harmony-ng --json state,mergedAt
+gh pr checks <n> --repo Harmony-NG/ha-harmony-ng --watch --fail-fast
+gh pr view <n> --repo Harmony-NG/ha-harmony-ng --json state,mergedAt
 ```
 
 **One workflow run not tied to a pull request** (push to the default branch, release, schedule,
 manual dispatch): `gh event listen` cannot watch it (pull requests only), so:
 
 ```bash
-gh run list --repo alexdelprete/ha-harmony-ng --workflow <file> --limit 1   # run ID, once
-gh run watch <run_id> --repo alexdelprete/ha-harmony-ng --exit-status
+gh run list --repo Harmony-NG/ha-harmony-ng --workflow <file> --limit 1   # run ID, once
+gh run watch <run_id> --repo Harmony-NG/ha-harmony-ng --exit-status
 ```
 
 ## Coding Standards
@@ -668,7 +668,7 @@ in manifest.json and const.py.
 1. Use `mcp__GitHub_MCP_Remote__actions_list` to list recent workflow runs:
 
    ```text
-   actions_list(method="list_workflow_runs", owner="alexdelprete", repo="ha-harmony-ng")
+   actions_list(method="list_workflow_runs", owner="Harmony-NG", repo="ha-harmony-ng")
    ```
 
 1. Check that ALL workflows show `conclusion: "success"`:
@@ -696,7 +696,7 @@ This file is then used as the body when creating the GitHub release.
 ```markdown
 # Release vX.Y.Z
 
-[![GitHub Downloads](https://img.shields.io/github/downloads/alexdelprete/ha-harmony-ng/vX.Y.Z/total?style=for-the-badge)](https://github.com/alexdelprete/ha-harmony-ng/releases/tag/vX.Y.Z)
+[![GitHub Downloads](https://img.shields.io/github/downloads/Harmony-NG/ha-harmony-ng/vX.Y.Z/total?style=for-the-badge)](https://github.com/Harmony-NG/ha-harmony-ng/releases/tag/vX.Y.Z)
 
 **Release Date:** YYYY-MM-DD
 
@@ -717,7 +717,7 @@ This file is then used as the body when creating the GitHub release.
 - Fix 1
 
 **Full Changelog**:
-[compare/vPREV...vX.Y.Z](https://github.com/alexdelprete/ha-harmony-ng/compare/vPREV...vX.Y.Z)
+[compare/vPREV...vX.Y.Z](https://github.com/Harmony-NG/ha-harmony-ng/compare/vPREV...vX.Y.Z)
 ```
 
 ### Release Readiness Report (MANDATORY)
@@ -749,8 +749,8 @@ Check CI workflows and display:
 **How to get test coverage:**
 
 ```bash
-gh run list --repo alexdelprete/ha-harmony-ng --limit 5 | grep Tests
-gh run view <run_id> --repo alexdelprete/ha-harmony-ng --log 2>&1 | grep "TOTAL"
+gh run list --repo Harmony-NG/ha-harmony-ng --limit 5 | grep Tests
+gh run view <run_id> --repo Harmony-NG/ha-harmony-ng --log 2>&1 | grep "TOTAL"
 ```
 
 The coverage percentage is the last column in the TOTAL line.

@@ -11,10 +11,10 @@
   "dependencies": [
     "remote"
   ],
-  "documentation": "https://github.com/alexdelprete/ha-harmony-ng",
+  "documentation": "https://github.com/Harmony-NG/ha-harmony-ng",
   "integration_type": "hub",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/alexdelprete/ha-harmony-ng/issues",
+  "issue_tracker": "https://github.com/Harmony-NG/ha-harmony-ng/issues",
   "quality_scale": "platinum",
   "requirements": [],
   "version": "0.1.18",

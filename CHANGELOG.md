@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The repository moved to the Harmony-NG organization: it is now
+  `https://github.com/Harmony-NG/ha-harmony-ng`. The old address redirects, so HACS installs
+  that added it as a custom repository keep getting updates.
+
 ## [0.1.17] - 2026-12-14
 
 ### Added
@@ -354,22 +360,22 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.17...HEAD
-[0.1.17]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.16...v0.1.17
-[0.1.16]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.15...v0.1.16
-[0.1.15]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.14...v0.1.15
-[0.1.14]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.13...v0.1.14
-[0.1.13]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.12...v0.1.13
-[0.1.12]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.11...v0.1.12
-[0.1.11]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.10...v0.1.11
-[0.1.10]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.9...v0.1.10
-[0.1.9]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.8...v0.1.9
-[0.1.8]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.7...v0.1.8
-[0.1.7]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.6...v0.1.7
-[0.1.6]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.5...v0.1.6
-[0.1.5]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.4...v0.1.5
-[0.1.4]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.3...v0.1.4
-[0.1.3]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.2...v0.1.3
-[0.1.2]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/alexdelprete/ha-harmony-ng/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/alexdelprete/ha-harmony-ng/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.16...v0.1.17
+[0.1.16]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.15...v0.1.16
+[0.1.15]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.14...v0.1.15
+[0.1.14]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.13...v0.1.14
+[0.1.13]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.12...v0.1.13
+[0.1.12]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.11...v0.1.12
+[0.1.11]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.10...v0.1.11
+[0.1.10]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.9...v0.1.10
+[0.1.9]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.8...v0.1.9
+[0.1.8]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.7...v0.1.8
+[0.1.7]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Harmony-NG/ha-harmony-ng/releases/tag/v0.1.0

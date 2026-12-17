@@ -8,8 +8,8 @@ requires-python = ">=3.14.2"
 authors = [{ name = "alexdelprete" }]
 
 [project.urls]
-"Homepage" = "https://github.com/alexdelprete/ha-harmony-ng"
-"Bug Tracker" = "https://github.com/alexdelprete/ha-harmony-ng/issues"
+"Homepage" = "https://github.com/Harmony-NG/ha-harmony-ng"
+"Bug Tracker" = "https://github.com/Harmony-NG/ha-harmony-ng/issues"
 
 # <!-- BEGIN SHARED:repo-sync -->
 # Synced by repo-sync on 2026-11-24
