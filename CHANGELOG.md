@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+
+### Fixed
+
+- Home Assistant reads the Hub's devices and activities again after they change. A change was
+  read 2 seconds later, and any event from the Hub in those 2 seconds cancelled the read. After
+  an export the Hub always sends one, so the integration kept the devices as they were before
+  it: names changed by the export, and devices added or removed on the Hub, showed only after a
+  restart. The same happened after a reconnect that missed events.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added
@@ -397,7 +407,8 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...v1.0.0
 [0.1.17]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.15...v0.1.16

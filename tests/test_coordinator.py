@@ -93,6 +93,42 @@ async def test_config_change_triggers_refetch(
     assert fetch_count(fake_transport) == fetches + 1
 
 
+@pytest.mark.parametrize("follower", ["bridge/ws_ha_bridge", "ws_rf_status"])
+async def test_an_event_after_a_config_change_keeps_the_refetch(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    follower: str,
+) -> None:
+    """After a catalog the Hub sends config_changed, then ha_bridge, within milliseconds.
+
+    The event that follows must not cancel the refetch the first one asked for.
+    """
+    fetches = fetch_count(fake_transport)
+    fake_transport.push({"type": "config_changed", "files": ["devices"], "seq": 91, "ts": 1})
+    await hass.async_block_till_done()
+    fake_transport.push(load_frames(follower)[0])
+    fake_transport.push({"type": "config_changed", "files": ["settings"], "seq": 92, "ts": 1})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert fetch_count(fake_transport) == fetches + 1
+
+
+async def test_an_event_after_a_gap_keeps_the_refetch(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    fetches = fetch_count(fake_transport)
+    fake_transport.drop()
+    fake_transport.restore(gap=True)
+    await hass.async_block_till_done()
+    fake_transport.push(load_frames("ws_rf_status")[0])
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert fetch_count(fake_transport) == fetches + 1
+
+
 async def test_snapshot_with_changed_files_refetches(
     hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
 ) -> None:

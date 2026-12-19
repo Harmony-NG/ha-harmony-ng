@@ -255,10 +255,11 @@ one implementation, ApiTransport, wraps the client library (REST plus WebSocket)
 same boundary. The transport reports capabilities so that an older firmware missing a feature degrades by leaving the
 affected entity registered and unavailable, never by deleting it.
 
-**Coordinator.** A DataUpdateCoordinator with no update_interval. Every transport event calls async_set_updated_data
-from a callback. The coordinator holds one HubState dataclass: activity id and state, busy and sending, inventory with
-config version, BT hosts, RF slots with battery and sync, firmware and version. A REST read happens once at setup and
-again on a config_changed event. A missed-heartbeat watchdog marks the entry unavailable and reconnects with backoff.
+**Coordinator.** A DataUpdateCoordinator with no update_interval. Every transport event sets its data and notifies its
+listeners from a callback. The coordinator holds one HubState dataclass: activity id and state, busy and sending,
+inventory with config version, BT hosts, RF slots with battery and sync, firmware and version. A REST read happens once
+at setup and again on a config_changed event. A missed-heartbeat watchdog marks the entry unavailable and reconnects
+with backoff.
 
 **Config flow.** Steps: discovered Hub or manual host and port; optional Personal Access Token, validated by one status
 call; then the entry is created. Reauth flow for an invalidated token. Reconfigure flow for host, port and token.

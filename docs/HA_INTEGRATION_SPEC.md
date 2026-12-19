@@ -295,6 +295,10 @@ class HubState:
 - Every `HubEvent` produces a new `HubState` through `async_set_updated_data`. `ConfigChangedEvent`
   with `activities` or `devices` in `files`, and a reconnect snapshot with `gap`, schedule a refetch
   of activities and inventory (debounced 2 s).
+- **As built** (1.0.1): the coordinator sets `data` and calls `async_update_listeners()` itself
+  instead of `async_set_updated_data`, which cancels a pending refetch: after a catalog the Hub
+  sends `config_changed` and then `ha_bridge` within milliseconds, and the second event dropped the
+  refetch the first had asked for, so the inventory stayed stale until the next one.
 - `on_connection(False)` sets `connected=False` and reports the loss through
   `async_set_update_error`, so every entity turns unavailable and Home Assistant logs the loss
   once; the snapshot of the reconnect restores the state through `async_set_updated_data`, which
