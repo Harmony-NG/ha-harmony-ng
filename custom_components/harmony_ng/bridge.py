@@ -100,6 +100,8 @@ class HaBridge:
         self.catalog: Catalog | None = None
         self._hub_body: dict[str, Any] | None = None
         self._acked_here = False
+        # A catalog was refused since the last one the Hub accepted: its repair is up
+        self._refused_since_ack = False
         self._last_changed: float | None = None
         self.device_ids: dict[str, str] = {}
         self.last_answer: dict[str, Any] | None = None
@@ -354,10 +356,11 @@ class HaBridge:
                 # an empty catalog for the reporter over exported devices this entry does
                 # not know: it would take them out of the export (12.2)
                 return
-            if self._acked_here and body == self._hub_body:
+            if self._acked_here and body == self._hub_body and not self._refused_since_ack:
                 # Unchanged (a rename of an entity id, a state that came back): the
                 # commands use the new catalog, the Hub needs nothing. The reporter
-                # follows a renamed entity
+                # follows a renamed entity. After a refusal the Hub gets it again: its
+                # answer takes the repair away
                 previous, self.catalog = self.catalog, catalog
                 if catalog != previous:
                     self._notify_accepted()
@@ -442,6 +445,7 @@ class HaBridge:
         self.catalog = catalog
         self._hub_body = body
         self._acked_here = True
+        self._refused_since_ack = False
         self.device_ids = {
             str(item["key"]): str(item["deviceId"])
             for item in reply.get("devices") or ()
@@ -485,6 +489,7 @@ class HaBridge:
 
     @callback
     def _refused(self, issue: str, placeholders: dict[str, str]) -> None:
+        self._refused_since_ack = True
         with ir.async_refresh_issues(
             self.hass, DOMAIN, issue_ids=BRIDGE_ISSUES, config_entry_id=self.entry.entry_id
         ):

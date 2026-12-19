@@ -353,6 +353,37 @@ async def test_refusals_raise_a_repair_until_a_catalog_passes(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_the_repair_goes_with_the_accepted_name_back(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """Back to the catalog the Hub holds after a refusal: sent again, and the repair goes."""
+    tv = add(hass, "switch.tv", name="Telly")
+    entry = await set_up(hass, bridge_hub, tv)
+    await acked(entry)
+    accepted = {k: v for k, v in bridge_hub.catalogs[-1].items() if k != "msgId"}
+    bridge_hub.store_too_large = True
+    allow_change(entry, bridge_hub)
+    er.async_get(hass).async_update_entity(tv.entity_id, name="Telly 413")
+    later(hass, 1.1)
+    await until(lambda: issues(hass) == {ISSUE_BRIDGE_REFUSED})
+    bridge_hub.store_too_large = False
+    sent = len(bridge_hub.catalogs)
+    er.async_get(hass).async_update_entity(tv.entity_id, name="Telly")
+    later(hass, 1.1)
+    await until(lambda: len(bridge_hub.catalogs) > sent)
+    assert {k: v for k, v in bridge_hub.catalogs[-1].items() if k != "msgId"} == accepted
+    assert bridge_hub.answers[-1].get("ok") is True
+    await until(lambda: not issues(hass))
+    assert entry.runtime_data.bridge.is_bridge
+    # Accepted again: the same catalog is not sent once more
+    er.async_get(hass).async_update_entity(tv.entity_id, name="Telly")
+    hass.states.async_set(tv.entity_id, "on")
+    later(hass, 1.1)
+    await hass.async_block_till_done()
+    assert len(bridge_hub.catalogs) == sent + 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_a_clash_with_a_new_device(hass: HomeAssistant, bridge_hub: FakeBridgeHub) -> None:
     """12.2: a name equal to the id a new entry will get; that clash's device is null."""
     first = bridge_hub.next_id
