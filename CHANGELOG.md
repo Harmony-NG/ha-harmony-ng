@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `https://github.com/Harmony-NG/ha-harmony-ng`. The old address redirects, so HACS installs
   that added it as a custom repository keep getting updates.
 
+### Fixed
+
+- The repair that says the Hub refused the export now goes away when the export is changed
+  back to the one the Hub holds (an entity renamed back, for example), or emptied. That
+  catalog was not sent again, as nothing had changed since the Hub accepted it, and an emptied
+  export sent nothing, so the repair stayed until another change or a reconnect.
+
 ## [0.1.17] - 2026-12-14
 
 ### Added
