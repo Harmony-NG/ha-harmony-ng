@@ -272,7 +272,7 @@ async def test_scenes_scripts_and_buttons_per_area(hass: HomeAssistant) -> None:
     other = catalog.device("area:none:run")
     assert living_device is not None and other is not None
     assert (living_device.name, living_device.group, living_device.area) == (
-        "Scenes Living room",
+        "Actions Living room",
         "scene",
         "Living room",
     )
@@ -285,7 +285,7 @@ async def test_scenes_scripts_and_buttons_per_area(hass: HomeAssistant) -> None:
         ("script", "turn_on"),
         ("scene", "turn_on"),
     ]
-    assert (other.name, other.area) == ("Scenes", None)
+    assert (other.name, other.area) == ("Actions", None)
     assert other.commands[0].service == "press"
 
 
@@ -350,6 +350,80 @@ async def test_device_names(hass: HomeAssistant) -> None:
     assert names[odd.id] == "Odd switch"
     assert names[long.id] == "é" * 31
     assert len(names[long.id].encode()) <= 63
+
+
+def on_device(
+    hass: HomeAssistant, entity_id: str, device_name: str, original_name: str, **kwargs: Any
+) -> er.RegistryEntry:
+    """Register an entity named after its device (`has_entity_name`), as most integrations do."""
+    entry = MockConfigEntry(domain="demo")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("demo", entity_id)}, name=device_name
+    )
+    domain, object_id = entity_id.split(".")
+    registry = er.async_get(hass)
+    created = registry.async_get_or_create(
+        domain,
+        "demo",
+        object_id,
+        suggested_object_id=object_id,
+        device_id=device.id,
+        has_entity_name=True,
+        original_name=original_name,
+    )
+    if kwargs:
+        created = registry.async_update_entity(created.entity_id, **kwargs)
+    hass.states.async_set(created.entity_id, "on")
+    return created
+
+
+async def test_a_name_the_user_set_wins(hass: HomeAssistant) -> None:
+    """A name set on the entity is taken alone; without one, the device's name comes first."""
+    shelly = "Shelly 1 Gen4 - Pedonale"
+    named = on_device(hass, "switch.gate", shelly, "Switch 0", name="Switch Pedonale")
+    plain = on_device(hass, "switch.garage", "Shelly Garage", "Switch 0")
+    blank = on_device(hass, "switch.blank", "Shelly Blank", "Relay", name=" <\t> ")
+    names = {d.key: d.name for d in build(hass, named, plain, blank).devices}
+    assert names == {
+        named.id: "Switch Pedonale",
+        plain.id: "Shelly Garage Switch 0",
+        # A set name that cleans to nothing: the full name, as Home Assistant shows it
+        blank.id: "Shelly Blank",
+    }
+
+
+async def test_a_name_the_user_set_that_clashes(hass: HomeAssistant) -> None:
+    """Two entities the user named alike: the area tells them apart, as for any name."""
+    kitchen = ar.async_get(hass).async_create("Kitchen")
+    first = on_device(hass, "light.ceiling_1", "Shelly A", "Light", name="Ceiling")
+    second = on_device(
+        hass, "light.ceiling_2", "Shelly B", "Light", name="Ceiling", area_id=kitchen.id
+    )
+    names = sorted(d.name for d in build(hass, first, second).devices)
+    assert names == ["Ceiling", "Ceiling (Kitchen)"]
+
+
+async def test_grouped_labels_follow_the_name_rule(hass: HomeAssistant) -> None:
+    """A button of a device is labelled with its set name alone; stored command names stay."""
+    doorbell = on_device(hass, "button.ring", "Doorbell", "Ring")
+    named = on_device(hass, "button.chime", "Doorbell", "Chime", name="Front chime")
+    key = "area:none:run"
+    (device,) = build(hass, doorbell, named).devices
+    assert device.name == "Actions"
+    assert {(c.key, c.name, c.label) for c in device.commands} == {
+        (doorbell.id, "Doorbell Ring", "Doorbell Ring"),
+        (named.id, "Front chime", "Front chime"),
+    }
+    # The Hub keeps a command's first name (12.2): a new label changes only the label
+    stored = {key: {doorbell.id: "Doorbell Ring"}}
+    er.async_get(hass).async_update_entity(doorbell.entity_id, name="Bell")
+    doorbell = er.async_get(hass).async_get(doorbell.entity_id)
+    assert doorbell is not None
+    (device,) = build(hass, doorbell, named, names=stored).devices
+    command = device.command(doorbell.id)
+    assert command is not None
+    assert (command.name, command.label) == ("Doorbell Ring", "Bell")
 
 
 def test_clean_text_and_keys() -> None:

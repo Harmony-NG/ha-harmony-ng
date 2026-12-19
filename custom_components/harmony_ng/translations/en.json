@@ -81,12 +81,20 @@
       },
       "export": {
         "title": "Export to Harmony-NG",
-        "description": "Choose the Home Assistant entities the Hub gets as devices. Their commands can then be bound to remote keys and screen buttons, and be activity steps. Lights, switches, fans, covers and media players each become one Hub device; the scenes, scripts and buttons of an area become one device together. Remove an entity here to take it out of the Hub.",
+        "description": "Choose the Home Assistant entities the Hub gets as devices. Their commands can then be bound to remote keys and screen buttons, and be activity steps. Lights, switches, fans, covers and media players each become one Hub device; the scenes, scripts and buttons of an area become one device together, named Actions and the area. Remove an entity here to take it out of the Hub. Before anything is sent, the next step shows what the Hub will get.",
         "data": {
           "export": "Entities"
         },
         "data_description": {
-          "export": "At most 64 Hub devices, and 24 scenes, scripts and buttons per area. A name may not be one the Hub already uses."
+          "export": "At most 64 Hub devices, and 24 scenes, scripts and buttons per area. A name may not be one the Hub already uses. A name set on the entity in Home Assistant is used alone; otherwise the device's name comes first."
+        }
+      },
+      "export_preview": {
+        "title": "Export to Harmony-NG: preview",
+        "description": "Nothing has been sent to the Hub yet.\n\n{preview}",
+        "menu_options": {
+          "export_save": "Save",
+          "export": "Change the selection"
         }
       },
       "state": {

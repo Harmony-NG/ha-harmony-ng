@@ -142,6 +142,34 @@ def test_device_keeps_named_commands_only() -> None:
     assert [d.id for d in Inventory.from_json({"devices": [{"id": "1"}, "junk"]}).devices] == ["1"]
 
 
+def test_exported_device() -> None:
+    """API.md 12.3: a `HomeAssistant` device, its `ha` object and its keyed commands."""
+    device = Device.from_json(
+        {
+            "id": "21",
+            "name": "Living lights",
+            "type": "HomeAssistant",
+            "ha": {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "exported": True},
+            "commands": [
+                {
+                    "name": "PowerToggle",
+                    "label": "Toggle",
+                    "ha": {"key": "toggle", "exported": True},
+                },
+                {"name": "BrightnessUp", "ha": {"key": "bright_up", "exported": False}},
+                {"name": "Unkeyed", "label": "Left by an import"},
+            ],
+        }
+    )
+    assert (device.ha_key, device.ha_exported) == ("3f2a9c41d0b84e6f8a1b2c3d4e5f6071", True)
+    assert [(c.key, c.name, c.label, c.exported) for c in device.ha_commands] == [
+        ("toggle", "PowerToggle", "Toggle", True),
+        ("bright_up", "BrightnessUp", "BrightnessUp", False),
+    ]
+    plain = Device.from_json({"id": "1", "name": "TV", "commands": [{"name": "PowerOn"}]})
+    assert (plain.ha_key, plain.ha_exported, plain.ha_commands) == (None, False, ())
+
+
 def test_rf_status() -> None:
     status = RfStatus.from_json(load_json("rf_status"))
     assert status.running and status.connected and status.paired

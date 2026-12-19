@@ -2,9 +2,9 @@
 
 Harmony-NG docs/API.md section 12.2. One Hub device per exported entity, and one per
 area for the entities with a single "run" action and no state (scenes, scripts,
-buttons). The catalog is built from the entity registry, never from live states: at
-startup a state may be missing or unavailable, and a catalog that shrank then would
-make the Hub drop commands that key maps and activities name. What an entity offers
+buttons), named "Actions <area>". The catalog is built from the entity registry, never
+from live states: at startup a state may be missing or unavailable, and a catalog that
+shrank then would make the Hub drop commands that key maps and activities name. What an entity offers
 (its features, brightness, sources) is kept per entity in a profile, taken only while
 the entity is available, and reused while it is not.
 """
@@ -42,6 +42,8 @@ EXPORT_DOMAINS: Final = (
 )
 GROUPED_DOMAINS: Final = frozenset({"button", "scene", "script"})
 GROUPED_GROUP: Final = "scene"
+GROUPED_NAME: Final = "Actions"
+"""The grouped device's name, followed by its area's: true of scenes, scripts and buttons."""
 
 # Limits of 12.2
 MAX_DEVICES: Final = 64
@@ -360,7 +362,14 @@ def reliable(state: State | None) -> bool:
 
 
 def entity_name(hass: HomeAssistant, entry: er.RegistryEntry) -> str:
-    """Return the entity's name as Home Assistant shows it, cleaned for the Hub."""
+    """Return the entity's name for the Hub, cleaned.
+
+    A name the user set on the entity is taken alone: it already says what the user
+    calls it, and the device's name in front would repeat it. Otherwise the name as
+    Home Assistant shows it, the device's name included.
+    """
+    if entry.name and (name := clean_text(entry.name)):
+        return name
     name = clean_text(er.async_get_full_entity_name(hass, entry) or "")
     return name or clean_text(entry.original_name or "") or entry.entity_id.split(".", 1)[1]
 
@@ -547,7 +556,7 @@ def build_catalog(
         devices.append(
             ExportDevice(
                 key=key,
-                name=_unique(f"Scenes {area}" if area else "Scenes", taken),
+                name=_unique(f"{GROUPED_NAME} {area}" if area else GROUPED_NAME, taken),
                 group=GROUPED_GROUP,
                 area=area,
                 commands=_run_commands(hass, entries, names.get(key, {}), left_out),

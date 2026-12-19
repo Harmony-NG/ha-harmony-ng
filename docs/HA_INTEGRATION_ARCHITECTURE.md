@@ -2,7 +2,7 @@
 
 # Harmony NG Integration Architecture
 
-Design document for the Harmony NG custom integration. Last updated 2026-12-14.
+Design document for the Harmony NG custom integration. Last updated 2026-12-19.
 
 Written 2026-11-06. The section "As built" records where the implementation differs from the design.
 
@@ -559,6 +559,16 @@ claiming its place as soon as the Hub stores no instance or another one, so a fo
 never sends an empty catalog over exported devices the entry no longer knows. Refusals raise a repair, a `500` is sent
 again after 5 s, and a change of the Hub's bridge status checks again at once. The fake Hub checks every report as the
 firmware's device_state.c does.
+
+**Export names and preview (0.1.18).** The first export to a real Hub (Harmony-NG 4.0.1) showed two names to fix. A
+Hub device now takes the name the user set on the entity alone, and the full name (device, then entity) only when the
+user set none, so a named switch is no longer prefixed with its device's name. The grouped device of an area is
+"Actions" and the area's name instead of "Scenes", true of scenes, scripts and buttons alike; its key and group stay.
+Command names stay as stored, so renames change device names and labels only, and bindings keep working. The export
+step no longer saves at once: after the Hub's own checks pass, preview.py shows the catalog as it would be sent, the
+changes against the `HomeAssistant` devices the Hub holds now (read from a fresh inventory with `ha.exported` and the
+keyed commands), what the catalog leaves out, as warnings that no longer refuse the export, and what the remotes show.
+Nothing goes to the Hub before Save, which checks again.
 
 ## Sources
 

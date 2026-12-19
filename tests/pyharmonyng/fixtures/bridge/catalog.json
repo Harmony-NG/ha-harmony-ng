@@ -51,7 +51,7 @@
   },
   {
    "key": "area:living_room:run",
-   "name": "Scenes Living room",
+   "name": "Actions Living room",
    "group": "scene",
    "area": "Living room",
    "state": false,

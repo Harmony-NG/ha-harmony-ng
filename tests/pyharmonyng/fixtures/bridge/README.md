@@ -6,3 +6,7 @@ bridge, as of upstream 0c4b0a3a), copied as written there: `catalog.json` (12.2)
 `ha_command.ndjson` (12.4), `ha_command_result.ndjson` (12.4), `ws_ha_bridge.ndjson` (12.6).
 The fake Hub of the bridge tests and the library tests both check these shapes, so a fake bridge
 on the Hub side can be checked against the same messages.
+
+One change ahead of the docs: the grouped device of `catalog.json` is named "Actions Living
+room", as the integration names it since 0.1.18; the 12.2 example still says "Scenes Living
+room" until the core docs follow.

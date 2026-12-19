@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export to Harmony-NG shows a preview before anything is sent: each Hub device with its area,
+  kind, commands and whether it reports its state, the changes against what the Hub holds now
+  (new, renamed and leaving devices, commands gained and lost), what is left out and why, and
+  what the remotes show. Save sends it; Change the selection goes back with the selection kept.
+
 ### Changed
 
+- A Hub device takes the name the user gave the entity in Home Assistant, alone, instead of the
+  device's name followed by it ("Switch Pedonale", not "Shelly 1 Gen4 - Pedonale Switch
+  Pedonale"). Entities without such a name keep their full name. Exported devices are renamed
+  at the next catalog; command names stay, so key bindings keep working.
+- The device that holds an area's scenes, scripts and buttons is named "Actions" and the area
+  ("Actions Living room"), instead of "Scenes".
+- What the catalog leaves out (more than 64 devices, more than 24 scenes, scripts and buttons
+  in an area, an entity that is disabled or offers no command) no longer refuses the export:
+  the preview lists it, and the rest is exported.
 - The repository moved to the Harmony-NG organization: it is now
   `https://github.com/Harmony-NG/ha-harmony-ng`. The old address redirects, so HACS installs
   that added it as a custom repository keep getting updates.

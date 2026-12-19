@@ -29,7 +29,12 @@ from custom_components.harmony_ng.const import (
 )
 from custom_components.harmony_ng.diagnostics import async_get_config_entry_diagnostics
 from custom_components.harmony_ng.export import _RUN_SERVICE, _SPECS
-from custom_components.harmony_ng.pyharmonyng import AuthInfo, HarmonyNgConnectionError
+from custom_components.harmony_ng.preview import REMOTES
+from custom_components.harmony_ng.pyharmonyng import (
+    AuthInfo,
+    HaBridgeStatus,
+    HarmonyNgConnectionError,
+)
 from homeassistant.components.media_player import MediaPlayerEntityFeature as Feature
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -757,6 +762,14 @@ async def open_export(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, 
     )
 
 
+async def save(hass: HomeAssistant, result: dict[str, Any]) -> dict[str, Any]:
+    """Choose Save on the preview."""
+    assert result["step_id"] == "export_preview"
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "export_save"}
+    )
+
+
 @pytest.fixture
 def admin_entry(mock_config_entry: MockConfigEntry) -> MockConfigEntry:
     """The fixture Hub's entry, with a token."""
@@ -829,7 +842,7 @@ async def test_export_step_checks_what_the_hub_would_refuse(
     bridge_transport: FakeTransport,
     lamp: er.RegistryEntry,
 ) -> None:
-    """No unique id, this integration's own entities, what cannot be exported, size, names."""
+    """No unique id, this integration's own entities, size, names; nothing is sent."""
     entry = await set_up_fake(hass, admin_entry)
     hass.states.async_set("light.yaml_only", "on")
     own = next(
@@ -838,7 +851,6 @@ async def test_export_step_checks_what_the_hub_would_refuse(
         if e.domain == "button"
     )
     clash = add(hass, "switch.soundbar", name="SOUNDBAR")
-    bare = add(hass, "cover.bare")
 
     async def problems(*entity_ids: str) -> str:
         result = await open_export(hass, entry)
@@ -851,7 +863,6 @@ async def test_export_step_checks_what_the_hub_would_refuse(
 
     assert "light.yaml_only has no unique id" in await problems("light.yaml_only")
     assert f"{own} belongs to this integration" in await problems(own)
-    assert await problems(bare.entity_id) == "cover.bare: offers no command"
     assert await problems(clash.entity_id) == "SOUNDBAR is already a Hub device (Soundbar)"
     with patch("custom_components.harmony_ng.config_flow.MAX_FRAME", 100):
         assert "more than the 100 the Hub takes" in await problems(lamp.entity_id)
@@ -872,6 +883,12 @@ async def test_export_step_sends_the_catalog_without_a_reload(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_EXPORT: [lamp.entity_id]}
     )
+    # The preview first: nothing is saved or sent before Save
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "export_preview"
+    assert entry.options == {}
+    assert bridge_hub.catalogs == []
+    result = await save(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {CONF_EXPORT: [lamp.id]}
     await until(lambda: bridge_hub.answers)
@@ -888,10 +905,126 @@ async def test_export_step_sends_the_catalog_without_a_reload(
     # An emptied selector may send no value at all: that is an empty export
     allow_change(entry, bridge_hub)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert "Leaves the export: **Lamp**" in result["description_placeholders"]["preview"]
+    await save(hass, result)
     assert entry.options == {CONF_EXPORT: []}
     await until(lambda: len(bridge_hub.answers) == 2)
     assert bridge_hub.ha_devices == {}
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def choose(hass: HomeAssistant, entry: MockConfigEntry, *entity_ids: str) -> dict[str, Any]:
+    """Open the export step and choose `entity_ids`."""
+    result = await open_export(hass, entry)
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_EXPORT: list(entity_ids)}
+    )
+
+
+async def test_export_preview_against_the_hub(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, lamp: er.RegistryEntry
+) -> None:
+    """The preview reads what the Hub holds now: new, then renamed, devices."""
+    entry = await set_up(hass, bridge_hub)
+    result = await choose(hass, entry, lamp.entity_id)
+    preview = result["description_placeholders"]["preview"]
+    assert "- **Lamp** (Living room, light, reports its state): Toggle, On, Off" in preview
+    assert "- New: **Lamp**" in preview
+    assert preview.endswith(REMOTES)
+    await save(hass, result)
+    await until(lambda: bridge_hub.ha_devices)
+    # The user names the entity: the Hub device is renamed at the next catalog
+    er.async_get(hass).async_update_entity(lamp.entity_id, name="Reading lamp")
+    result = await choose(hass, entry, lamp.entity_id)
+    assert (
+        "- Renamed: **Reading lamp** (was: Lamp)" in result["description_placeholders"]["preview"]
+    )
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_export_preview_change_the_selection(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """Back to the export step with the selection kept; nothing sent meanwhile."""
+    entry = await set_up_fake(hass, admin_entry)
+    fan = add(hass, "fan.ceiling", name="Ceiling", features=1)
+    result = await choose(hass, entry, lamp.entity_id, fan.entity_id)
+    assert result["menu_options"] == ["export_save", "export"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "export"}
+    )
+    assert result["step_id"] == "export"
+    (key,) = result["data_schema"].schema
+    assert key.description == {"suggested_value": [lamp.entity_id, fan.entity_id]}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_EXPORT: [fan.entity_id]}
+    )
+    assert "**Lamp**" not in result["description_placeholders"]["preview"]
+    assert bridge_transport.bridge_requests == []
+    result = await save(hass, result)
+    assert entry.options == {CONF_EXPORT: [fan.id]}
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_export_preview_left_out_and_unread_hub(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """What the catalog leaves out is a warning, not a refusal; a Hub not read says so."""
+    entry = await set_up_fake(hass, admin_entry)
+    bare = add(hass, "cover.bare")
+    bridge_transport.errors["fetch_inventory"] = HarmonyNgConnectionError("down")
+    result = await choose(hass, entry, lamp.entity_id, bare.entity_id)
+    preview = result["description_placeholders"]["preview"]
+    assert "**Left out**\n- cover.bare: offers no command" in preview
+    assert "The Hub's devices could not be read" in preview
+    await save(hass, result)
+    assert entry.options == {CONF_EXPORT: [lamp.id, bare.id]}
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_export_preview_another_instance(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """The Hub holds another Home Assistant's export: the preview says it will refuse."""
+    entry = await set_up_fake(hass, admin_entry)
+    coordinator = entry.runtime_data.coordinator
+    status = HaBridgeStatus(
+        connected=True, instance=OTHER, name="Other home", since=None, devices=2, not_exported=0
+    )
+    coordinator.async_set_updated_data(replace(coordinator.data, ha_bridge=status))
+    result = await choose(hass, entry, lamp.entity_id)
+    assert "another Home Assistant (Other home)" in result["description_placeholders"]["preview"]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_export_save_checks_again(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """What changed while the preview was open is shown on the export step; nothing saved."""
+    entry = await set_up_fake(hass, admin_entry)
+    result = await choose(hass, entry, lamp.entity_id)
+    with patch("custom_components.harmony_ng.config_flow.MAX_FRAME", 100):
+        result = await save(hass, result)
+    assert result["step_id"] == "export"
+    assert result["errors"] == {"base": "export_refused"}
+    assert entry.options == {CONF_EXPORT: []}
+    # Unloaded meanwhile
+    result = await choose(hass, entry, lamp.entity_id)
+    await hass.config_entries.async_unload(entry.entry_id)
+    result = await save(hass, result)
+    assert result["reason"] == "not_loaded"
 
 
 async def test_held_step_keys_never_step_after_the_release(
