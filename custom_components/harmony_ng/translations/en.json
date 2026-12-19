@@ -200,8 +200,7 @@
           "event_type": {
             "state": {
               "press": "Press",
-              "release": "Release",
-              "tap": "Tap"
+              "release": "Release"
             }
           }
         }

@@ -72,7 +72,6 @@
       <EventEntityCapabilityAttribute.EVENT_TYPES: 'event_types'>: list([
         'press',
         'release',
-        'tap',
       ]),
     }),
     'config_entry_id': <ANY>,
@@ -113,7 +112,6 @@
       <EventEntityCapabilityAttribute.EVENT_TYPES: 'event_types'>: list([
         'press',
         'release',
-        'tap',
       ]),
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Living Room Hub Button',
     }),

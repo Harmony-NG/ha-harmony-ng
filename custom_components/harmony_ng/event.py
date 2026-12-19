@@ -14,9 +14,10 @@ from .pyharmonyng import Device, RemoteButton
 EVENT_PRESS = "press"
 EVENT_RELEASE = "release"
 EVENT_TAP = "tap"
-"""A whole short press: the Hub sends it instead of press and release for a key that also has a
-long or double press, once it has told them apart, and for a remote slot's key a client tapped.
-Commands sent to MQTT-type devices are never taps."""
+"""One event for a whole key press. The Hub sends it instead of press and release for a short
+press of a key that also has a long or double press, once it has told them apart (and for a long
+press it recognises only on the release), and for a remote slot's key a client tapped. Only keys
+of a remote slot are taps: never a key from no RF remote, nor a command sent to a device."""
 
 BUTTON_DESCRIPTION = EventEntityDescription(
     key="button",
@@ -26,7 +27,7 @@ BUTTON_DESCRIPTION = EventEntityDescription(
 HUB_BUTTON_DESCRIPTION = EventEntityDescription(
     key="hub_button",
     device_class=EventDeviceClass.BUTTON,
-    event_types=[EVENT_PRESS, EVENT_RELEASE, EVENT_TAP],
+    event_types=[EVENT_PRESS, EVENT_RELEASE],
 )
 DEVICE_COMMANDS_DESCRIPTION = EventEntityDescription(
     key="commands",

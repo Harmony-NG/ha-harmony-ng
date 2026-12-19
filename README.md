@@ -203,7 +203,8 @@ Every remote has an `event` entity that fires on each key press and release with
 the mapped device and command as attributes; use it with the **event** trigger. A key that also
 has a long or double press on the Hub fires one `tap` for a short press, once the Hub has told
 the presses apart, and press and release for a long or double press; the `press_type`
-attribute says which (`short`, `long` or `double`). Each MQTT-type
+attribute says which (`short`, `long` or `double`). A long press the Hub recognises only on its
+release is a `tap` too, with `press_type` `long`. Each MQTT-type
 device's Commands `event` entity fires the same way for every command the Hub sends to that
 device, with the command as attribute, and the Hub's Button `event` entity for keys that come
 from no RF remote (a Bluetooth remote's), with the source as attribute. Activity changes

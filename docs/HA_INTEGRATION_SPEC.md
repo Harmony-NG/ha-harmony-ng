@@ -314,12 +314,13 @@ class HubState:
   Commands entity when the inventory marks it MQTT-type, and to nobody otherwise; every other event
   without a slot (a Bluetooth remote's key, a button press posted without a slot or device) to the Hub's
   Button entity. A remote key bound to an MQTT-type device sends both events, and each owner sees its own.
-- **As built** (1.0.0): the remote and Hub Button entities also fire `tap`. Since Harmony-NG 4.0.1 a key with a
-  long or double press gives no event on its press: once the Hub has told the presses apart, a short press is one
-  `tap` with `pressType` `short`, a long or double press is `press` and `release` with `pressType` `long` or
-  `double`, and a remote slot's key a client tapped is a `tap` too. Every event carries the `press_type` attribute
-  (`null` for a key without a long or double press). The Commands entity keeps press and release: the Hub never
-  sends a device's command as a tap.
+- **As built** (1.0.0): the remote Button entities also fire `tap`. Since Harmony-NG 4.0.1 a key with a long or
+  double press gives no event on its press: once the Hub has told the presses apart, a short press is one `tap`
+  with `pressType` `short` (a long press it recognises only on the release is one `tap` with `long`), a long or
+  double press is `press` and `release` with `pressType` `long` or `double`, and a remote slot's key a client
+  tapped is a `tap` too. Every event carries the `press_type` attribute, `null` when the Hub sends no `pressType`
+  (a key without a long or double press, a key a client pressed). Only keys of a remote slot are taps: the Hub
+  Button and Commands entities keep press and release.
 - When a remote's unit id first appears, the coordinator re-keys the device and entity registry
   entries (2.6) and schedules a reload of the entry so the live entities pick up the new keys.
 

@@ -67,7 +67,10 @@ async def test_press_and_release(
 async def test_tap(
     hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
 ) -> None:
-    """A key with a long or double press: one tap for a short press, press and release else."""
+    """A key with a long or double press: one tap for a short press, press and release else.
+
+    A long press the Hub recognises only on its release is one tap too, with `long`.
+    """
     # As key_channel_handle() writes them on the Hub
     key = {"type": "button", "slot": 1, "button": "Home", "source": "remote_rf", "ts": 0}
     fake_transport.push({**key, "action": "tap", "pressType": "short", "seq": 300})
@@ -83,17 +86,20 @@ async def test_tap(
     assert state.attributes["event_type"] == "press"
     assert state.attributes["press_type"] == "long"
 
-    # A remote slot's key a client tapped, and a key from no RF remote
-    fake_transport.push({**key, "action": "tap", "source": "activity_key", "seq": 302})
-    fake_transport.push({**key, "slot": 0, "action": "tap", "source": "bt_remote", "seq": 303})
+    fake_transport.push({**key, "action": "tap", "pressType": "long", "seq": 302})
+    await hass.async_block_till_done()
+    state = hass.states.get(ENTITY)
+    assert state.attributes["event_type"] == "tap"
+    assert state.attributes["press_type"] == "long"
+
+    # A remote slot's key a client tapped (hub_cmd.c: always with its slot, no pressType)
+    fake_transport.push({**key, "action": "tap", "source": "activity_key", "seq": 303})
     await hass.async_block_till_done()
     state = hass.states.get(ENTITY)
     assert state.attributes["event_type"] == "tap"
     assert state.attributes["source"] == "activity_key"
     assert state.attributes["press_type"] is None
-    hub = hass.states.get(HUB_ENTITY)
-    assert hub.attributes["event_type"] == "tap"
-    assert hub.attributes["source"] == "bt_remote"
+    assert hass.states.get(HUB_ENTITY).state == STATE_UNKNOWN
 
 
 MQTT_DEVICE = "70321457"
