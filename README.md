@@ -135,13 +135,21 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
 - A light, switch, input boolean, fan, cover or media player becomes one Hub device, with the
   commands it supports: power on, off and toggle, steps such as Brightness + or Volume +, a
   slider for brightness, speed, position or volume, and the media player's sources as one
-  Input command. The scenes, scripts and buttons of an area become one device together.
-- The Hub keeps a command's first name, so key bindings never break; names and areas follow
-  Home Assistant.
+  Input command. The scenes, scripts and buttons of an area become one device together, named
+  "Actions" and the area's name, such as "Actions Living room".
+- A Hub device takes the entity's own name in Home Assistant alone (the name you set on it, or
+  the one Home Assistant keeps when you rename its device); an entity without one keeps its
+  full name, its device's name first. A name another Hub device already has gets the area, then
+  a number. Areas follow Home Assistant. The Hub keeps a command's first name, so key bindings
+  never break when a name changes.
+- Before anything is sent, a preview shows what the Hub will get: each device with its area,
+  kind and commands, what changes on the Hub (new, renamed and leaving devices), what is left
+  out and why (more than 64 devices, more than 24 scenes, scripts and buttons in an area, an
+  entity that is disabled or offers no command), and what the remotes show. Choose Save, or
+  Change the selection to go back.
 - It needs Harmony-NG 4.0.1 or newer (the `ha_bridge` capability), authentication on, and the
   Personal Access Token of an admin account on this entry. The step says what is missing. It
-  also refuses a choice the Hub would refuse: more than 64 devices, more than 24 scenes, scripts
-  and buttons in an area, or a name already used by a Hub device.
+  also refuses an export too large to send.
 - One Home Assistant instance at a time is the Hub's bridge. To move a Hub to another
   instance, make it forget the current one with `POST /api/ha-bridge/forget` and an admin token
   (section 12 of the Harmony-NG API); a Forget button in the Hub's web app is planned.

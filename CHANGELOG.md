@@ -7,8 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export to Harmony-NG shows a preview before anything is sent: each Hub device with its area,
+  kind, commands and whether it reports its state, the changes against what the Hub holds now
+  (new, renamed and leaving devices, commands gained and lost), what is left out and why, and
+  what the remotes show. Save sends it; Change the selection goes back with the selection kept.
+
 ### Changed
 
+- A Hub device takes the entity's own name in Home Assistant alone (the name set on it, or the
+  one Home Assistant keeps when its device is renamed), instead of the device's name followed by
+  it ("Switch Pedonale", not "Shelly 1 Gen4 - Pedonale Switch Pedonale"). Entities without one
+  keep their full name. Exported devices are renamed at the first connect after the update;
+  command names stay, so key bindings keep working. Two scenes, scripts or buttons of an area
+  that would get the same label keep their full names.
+- A name another Hub device already has (its name or id, or that of a Home Assistant device the
+  Hub keeps as not exported) gets the area, then a number, instead of being refused. The Hub
+  never refuses a catalog for such a name, so a rename in Home Assistant, or this update's
+  renames, cannot leave the exported devices without a bridge.
+- Home Assistant devices the Hub keeps as not exported count toward the 64 it holds.
+- The device that holds an area's scenes, scripts and buttons is named "Actions" and the area
+  ("Actions Living room"), instead of "Scenes".
+- What the catalog leaves out (more than 64 devices, more than 24 scenes, scripts and buttons
+  in an area, an entity that is disabled or offers no command) no longer refuses the export:
+  the preview lists it, and the rest is exported.
 - The repository moved to the Harmony-NG organization: it is now
   `https://github.com/Harmony-NG/ha-harmony-ng`. The old address redirects, so HACS installs
   that added it as a custom repository keep getting updates.

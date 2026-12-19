@@ -18,6 +18,7 @@ from custom_components.harmony_ng.export import (
     grouped_key,
     reliable,
 )
+from custom_components.harmony_ng.pyharmonyng import Device
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.media_player import MediaPlayerEntityFeature
@@ -79,6 +80,7 @@ def build(hass: HomeAssistant, *entries: er.RegistryEntry, **kwargs: Any):
         export=[entry.id for entry in entries],
         names=kwargs.get("names", {}),
         profiles=kwargs.get("profiles", {}),
+        hub_devices=kwargs.get("hub_devices", ()),
     )
 
 
@@ -272,7 +274,7 @@ async def test_scenes_scripts_and_buttons_per_area(hass: HomeAssistant) -> None:
     other = catalog.device("area:none:run")
     assert living_device is not None and other is not None
     assert (living_device.name, living_device.group, living_device.area) == (
-        "Scenes Living room",
+        "Actions Living room",
         "scene",
         "Living room",
     )
@@ -285,7 +287,7 @@ async def test_scenes_scripts_and_buttons_per_area(hass: HomeAssistant) -> None:
         ("script", "turn_on"),
         ("scene", "turn_on"),
     ]
-    assert (other.name, other.area) == ("Scenes", None)
+    assert (other.name, other.area) == ("Actions", None)
     assert other.commands[0].service == "press"
 
 
@@ -352,6 +354,153 @@ async def test_device_names(hass: HomeAssistant) -> None:
     assert len(names[long.id].encode()) <= 63
 
 
+def on_device(
+    hass: HomeAssistant, entity_id: str, device_name: str, original_name: str, **kwargs: Any
+) -> er.RegistryEntry:
+    """Register an entity named after its device (`has_entity_name`), as most integrations do."""
+    entry = MockConfigEntry(domain="demo")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("demo", entity_id)}, name=device_name
+    )
+    domain, object_id = entity_id.split(".")
+    registry = er.async_get(hass)
+    created = registry.async_get_or_create(
+        domain,
+        "demo",
+        object_id,
+        suggested_object_id=object_id,
+        device_id=device.id,
+        has_entity_name=True,
+        original_name=original_name,
+    )
+    if kwargs:
+        created = registry.async_update_entity(created.entity_id, **kwargs)
+    hass.states.async_set(created.entity_id, "on")
+    return created
+
+
+async def test_a_name_the_user_set_wins(hass: HomeAssistant) -> None:
+    """A name set on the entity is taken alone; without one, the device's name comes first."""
+    shelly = "Shelly 1 Gen4 - Pedonale"
+    named = on_device(hass, "switch.gate", shelly, "Switch 0", name="Switch Pedonale")
+    plain = on_device(hass, "switch.garage", "Shelly Garage", "Switch 0")
+    blank = on_device(hass, "switch.blank", "Shelly Blank", "Relay", name=" <\t> ")
+    names = {d.key: d.name for d in build(hass, named, plain, blank).devices}
+    assert names == {
+        named.id: "Switch Pedonale",
+        plain.id: "Shelly Garage Switch 0",
+        # A set name that cleans to nothing: the full name, as Home Assistant shows it
+        blank.id: "Shelly Blank",
+    }
+
+
+async def test_a_name_the_user_set_that_clashes(hass: HomeAssistant) -> None:
+    """Two entities the user named alike: the area tells them apart, as for any name."""
+    kitchen = ar.async_get(hass).async_create("Kitchen")
+    first = on_device(hass, "light.ceiling_1", "Shelly A", "Light", name="Ceiling")
+    second = on_device(
+        hass, "light.ceiling_2", "Shelly B", "Light", name="Ceiling", area_id=kitchen.id
+    )
+    names = sorted(d.name for d in build(hass, first, second).devices)
+    assert names == ["Ceiling", "Ceiling (Kitchen)"]
+
+
+async def test_grouped_labels_follow_the_name_rule(hass: HomeAssistant) -> None:
+    """A button of a device is labelled with its set name alone; stored command names stay."""
+    doorbell = on_device(hass, "button.ring", "Doorbell", "Ring")
+    named = on_device(hass, "button.chime", "Doorbell", "Chime", name="Front chime")
+    key = "area:none:run"
+    (device,) = build(hass, doorbell, named).devices
+    assert device.name == "Actions"
+    assert {(c.key, c.name, c.label) for c in device.commands} == {
+        (doorbell.id, "Doorbell Ring", "Doorbell Ring"),
+        (named.id, "Front chime", "Front chime"),
+    }
+    # The Hub keeps a command's first name (12.2): a new label changes only the label
+    stored = {key: {doorbell.id: "Doorbell Ring"}}
+    er.async_get(hass).async_update_entity(doorbell.entity_id, name="Bell")
+    doorbell = er.async_get(hass).async_get(doorbell.entity_id)
+    assert doorbell is not None
+    (device,) = build(hass, doorbell, named, names=stored).devices
+    command = device.command(doorbell.id)
+    assert command is not None
+    assert (command.name, command.label) == ("Doorbell Ring", "Bell")
+
+
+def hub_device(
+    device_id: str, name: str, key: str | None = None, *, exported: bool = True
+) -> Device:
+    """A device of the Hub; with `key`, a `HomeAssistant` device (12.3)."""
+    return Device(
+        id=device_id,
+        name=name,
+        type="HomeAssistant" if key else "IR",
+        manufacturer="",
+        model="",
+        control_port=0,
+        commands=(),
+        ha_key=key,
+        ha_exported=key is not None and exported,
+    )
+
+
+async def test_hub_names_are_taken(hass: HomeAssistant) -> None:
+    """12.2: a name may not be another Hub device's name or id; the area, then a number."""
+    living = ar.async_get(hass).async_create("Living room")
+    soundbar = add(hass, "switch.soundbar", name="SOUNDBAR", area_id=living.id)
+    gate = add(hass, "switch.gate", name="Gate")
+    lamp = add(hass, "switch.lamp", name="Old name")
+    number = add(hass, "switch.number", name="70321499")
+    hub = [
+        hub_device("70321457", "Soundbar"),
+        # Leaving the export, maybe kept on the Hub (12.3): its name stays taken
+        hub_device("70321480", "gate", "0" * 32),
+        # The lamp's own device: its name is free for it
+        hub_device("70321481", "Old name", lamp.id),
+        hub_device("70321499", "Something", "1" * 32),
+    ]
+    catalog = build(hass, soundbar, gate, lamp, number, hub_devices=hub)
+    names = {d.key: d.name for d in catalog.devices}
+    assert names == {
+        soundbar.id: "SOUNDBAR (Living room)",
+        gate.id: "Gate 2",
+        lamp.id: "Old name",
+        number.id: "70321499 2",
+    }
+    # Grouped devices too
+    scene = add(hass, "scene.movie", name="Movie")
+    (device,) = build(hass, scene, hub_devices=[hub_device("7", "Actions")]).devices
+    assert device.name == "Actions 2"
+
+
+async def test_kept_devices_take_room(hass: HomeAssistant) -> None:
+    """12.3: the 64 count the Home Assistant devices the Hub keeps as not exported."""
+    switches = [add(hass, f"switch.s{n:02}", name=f"Switch {n:02}") for n in range(63)]
+    kept = [hub_device(str(n), f"Kept {n}", f"{n:032x}", exported=False) for n in range(3)]
+    # One the catalog lists again is not kept: it is the entry's device
+    kept.append(hub_device("9", "Switch 00", switches[0].id, exported=False))
+    catalog = build(hass, *switches, hub_devices=kept)
+    assert len(catalog.devices) == 61
+    assert [(o.entity, o.reason) for o in catalog.left_out] == [
+        (f"Switch {n}", "more than 64 devices with the 3 the Hub keeps as not exported")
+        for n in (61, 62)
+    ]
+
+
+async def test_grouped_labels_that_would_repeat(hass: HomeAssistant) -> None:
+    """Two buttons named alike keep their devices' names in their labels."""
+    nas = on_device(hass, "button.nas_restart", "NAS", "Restart", name="Restart")
+    router = on_device(hass, "button.router_restart", "Router", "Restart", name="restart")
+    other = on_device(hass, "button.doorbell", "Door", "Ring", name="Chime")
+    (device,) = build(hass, nas, router, other).devices
+    assert {(c.key, c.name, c.label) for c in device.commands} == {
+        (nas.id, "NAS Restart", "NAS Restart"),
+        (router.id, "Router restart", "Router restart"),
+        (other.id, "Chime", "Chime"),
+    }
+
+
 def test_clean_text_and_keys() -> None:
     assert clean_text("a\x00b\x7fc") == "a b c"
     assert clean_text("x" * 70) == "x" * 63
@@ -394,7 +543,11 @@ async def test_limits(hass: HomeAssistant) -> None:
     switches = [add(hass, f"switch.s{n:02}", name=f"Switch {n:02}") for n in range(66)]
     catalog = build(hass, *switches)
     assert len(catalog.devices) == 64
-    assert [o.reason for o in catalog.left_out] == ["more than 64 devices"] * 2
+    # Named as the user will read them in the preview
+    assert [(o.entity, o.reason) for o in catalog.left_out] == [
+        ("Switch 64", "more than 64 devices"),
+        ("Switch 65", "more than 64 devices"),
+    ]
     scenes = [add(hass, f"scene.s{n:02}", name=f"Scene {n:02}") for n in range(26)]
     catalog = build(hass, *scenes)
     assert len(catalog.devices[0].commands) == 24

@@ -420,6 +420,31 @@ def _power_steps(data: JsonDict, key: str) -> tuple[PowerStep, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class HaCommand:
+    """A command of a `HomeAssistant` device as the Hub holds it (API.md 12.3)."""
+
+    key: str
+    name: str
+    label: str
+    exported: bool
+
+    @classmethod
+    def from_json(cls, data: JsonDict) -> Self | None:
+        """Build from one item of a device's `commands`; None without `ha.key`."""
+        key = _opt_str(_dict(data, "ha"), "key")
+        name = _opt_str(data, "name")
+        if key is None or name is None:
+            return None
+        return cls(
+            key=key,
+            name=name,
+            label=_opt_str(data, "label") or name,
+            # Only an explicit false is not exported, as the firmware reads it
+            exported=_bool(_dict(data, "ha"), "exported", default=True),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Device:
     """A configured device with the names of its commands."""
 
@@ -435,6 +460,10 @@ class Device:
     as a `button` event without a slot."""
     ha_key: str | None = None
     """The catalog key of a `HomeAssistant` device (API.md 12.3), None for other devices."""
+    ha_exported: bool = False
+    """`ha.exported`: the last catalog listed the `HomeAssistant` device (12.3)."""
+    ha_commands: tuple[HaCommand, ...] = ()
+    """The keyed commands of a `HomeAssistant` device (12.3); empty for other devices."""
     state_source: str | None = None
     """How the Hub knows the device's state (API.md 13.1); None means `assumed`."""
     power_always_on: bool = False
@@ -457,6 +486,8 @@ class Device:
             if isinstance(item, Mapping) and (name := _opt_str(item, "name")) is not None
         ]
         names = tuple(name for name, _ in items)
+        ha = _dict(data, "ha")
+        ha_key = _opt_str(ha, "key")
         return cls(
             id=_str(data, "id"),
             name=_str(data, "name", "label"),
@@ -466,7 +497,14 @@ class Device:
             control_port=_int(data, "controlPort", "control_port"),
             commands=names,
             mqtt=_is_mqtt_device(data),
-            ha_key=_opt_str(_dict(data, "ha"), "key"),
+            ha_key=ha_key,
+            # Only an explicit false is not exported, as the firmware reads it
+            ha_exported=ha_key is not None and _bool(ha, "exported", default=True),
+            ha_commands=tuple(
+                command
+                for item in _list(data, "commands")
+                if isinstance(item, Mapping) and (command := HaCommand.from_json(item)) is not None
+            ),
             state_source=_opt_str(data, "stateSource"),
             power_always_on=_power_always_on(data),
             power_on_sequence=_power_steps(data, "powerOnSequence"),
@@ -485,6 +523,9 @@ class Inventory:
     """Every configured device."""
 
     devices: tuple[Device, ...]
+    ha_devices: tuple[Device, ...] = ()
+    """`HomeAssistant` devices (API.md 12.3) kept apart from `devices` by whoever builds it:
+    `from_json` keeps every device in `devices`."""
 
     @classmethod
     def from_json(cls, data: JsonDict) -> Self:

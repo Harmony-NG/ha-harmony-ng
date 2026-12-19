@@ -146,6 +146,9 @@
               'InputHdmi2',
             ]),
             'control_port': 0,
+            'ha_commands': list([
+            ]),
+            'ha_exported': False,
             'ha_key': None,
             'id': '70321456',
             'manufacturer': 'LG',
@@ -174,6 +177,9 @@
               'VolumeDown',
             ]),
             'control_port': 0,
+            'ha_commands': list([
+            ]),
+            'ha_exported': False,
             'ha_key': None,
             'id': '70321457',
             'manufacturer': 'Sonos',
@@ -200,6 +206,9 @@
               'Menu',
             ]),
             'control_port': 0,
+            'ha_commands': list([
+            ]),
+            'ha_exported': False,
             'ha_key': None,
             'id': '70321458',
             'manufacturer': 'Apple',
@@ -214,6 +223,8 @@
             'state_source': None,
             'type': 'Streaming Media Player',
           }),
+        ]),
+        'ha_devices': list([
         ]),
       }),
       'last_activity_id': None,

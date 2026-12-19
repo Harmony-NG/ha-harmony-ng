@@ -9,7 +9,7 @@ of its devices: no listener, no catalog, no request.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 import logging
 import time
 from typing import Any, Final
@@ -38,6 +38,7 @@ from .export import MAX_FRAME, Catalog, CommandError, LeftOut, Profile, build_ca
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
     CAP_HA_BRIDGE,
+    Device,
     HaBridgeStatus,
     HarmonyNgError,
     HarmonyNgProtocolError,
@@ -69,12 +70,21 @@ class HaBridge:
     """Send the catalog when it changes and at every connect; run `ha_command`."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, transport: HarmonyNgTransport
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        transport: HarmonyNgTransport,
+        hub_devices: Callable[[], Sequence[Device]] = tuple,
     ) -> None:
-        """Prepare the bridge; `async_setup` loads what it stored."""
+        """Prepare the bridge; `async_setup` loads what it stored.
+
+        `hub_devices` returns the Hub's devices as last read, plain and `HomeAssistant`:
+        their names are taken (`build_catalog`).
+        """
         self.hass = hass
         self.entry = entry
         self.transport = transport
+        self._hub_devices = hub_devices
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.bridge.{entry.entry_id}"
         )
@@ -297,8 +307,15 @@ class HaBridge:
             self.hass, self._async_send(), f"{DOMAIN} catalog", eager_start=True
         )
 
-    def build(self, export: list[str] | tuple[str, ...] | None = None) -> Catalog:
-        """Build the catalog of `export`, the current export if None."""
+    def build(
+        self,
+        export: list[str] | tuple[str, ...] | None = None,
+        hub_devices: Sequence[Device] | None = None,
+    ) -> Catalog:
+        """Build the catalog of `export`, the current export if None.
+
+        `hub_devices`: the Hub's devices to build against, those last read if None.
+        """
         if self._instance is None:
             raise RuntimeError("the instance id is read when the bridge first sends")
         return build_catalog(
@@ -308,6 +325,7 @@ class HaBridge:
             names=self._names,
             profiles=self._profiles,
             report_state=CAP_DEVICE_STATE_REPORTS in self.transport.capabilities,
+            hub_devices=self._hub_devices() if hub_devices is None else hub_devices,
         )
 
     async def async_instance(self) -> str:

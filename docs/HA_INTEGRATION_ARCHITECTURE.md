@@ -2,7 +2,7 @@
 
 # Harmony NG Integration Architecture
 
-Design document for the Harmony NG custom integration. Last updated 2026-12-14.
+Design document for the Harmony NG custom integration. Last updated 2026-12-19.
 
 Written 2026-11-06. The section "As built" records where the implementation differs from the design.
 
@@ -474,9 +474,9 @@ pyharmonyng was free on 2026-11-06.
 
 ## As built
 
-Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last four paragraphs add 0.1.13
-and 0.1.17. The firmware specification's status table says which firmware parts are merged upstream, open or not posted
-yet.
+Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last five paragraphs add 0.1.13,
+0.1.17 and 0.1.18. The firmware specification's status table says which firmware parts are merged upstream, open or not
+posted yet.
 
 **Infrared capture.** The capture state is part of the Hub's status fields, so it is in the snapshot's hub object and
 in MQTT `<base>/hub`: `ir_capture`, plus `ir_capture_error` only while the receiver has a problem. Every change is
@@ -559,6 +559,19 @@ claiming its place as soon as the Hub stores no instance or another one, so a fo
 never sends an empty catalog over exported devices the entry no longer knows. Refusals raise a repair, a `500` is sent
 again after 5 s, and a change of the Hub's bridge status checks again at once. The fake Hub checks every report as the
 firmware's device_state.c does.
+
+**Export names and preview (0.1.18).** The first export to a real Hub (Harmony-NG 4.0.1) showed two names to fix. A Hub
+device now takes the entity's own registry name alone (the one the user set, or the one Home Assistant keeps when a
+device is renamed), and the full name (device, then entity) only without one, so a named switch is no longer prefixed
+with its device's name. The grouped device of an area is "Actions" and the area's name instead of "Scenes"; its key and
+group stay. Command names stay as stored, so renames change device names and labels only, and bindings keep working.
+Every catalog takes the Hub's other names as used: a plain device's name or id, and the names of `HomeAssistant` devices
+the catalog does not list, which the Hub may keep. A clash gets the area or a number instead of a refused catalog, so
+the renames of this release, or any rename in Home Assistant, cannot leave the bridge unseated. The export step no
+longer saves at once: after the Hub's own checks pass, preview.py shows the catalog as it would be sent, the changes
+against the `HomeAssistant` devices the Hub holds now (read from a fresh inventory with `ha.exported` and the keyed
+commands), what the catalog leaves out, as warnings that no longer refuse the export, and what the remotes show. Nothing
+goes to the Hub before Save, which checks again and shows a catalog that changed meanwhile before it sends it.
 
 ## Sources
 
