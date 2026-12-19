@@ -39,9 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The repair that says the Hub refused the export now goes away when the export is changed
-  back to the one the Hub holds (an entity renamed back, for example). That catalog was not
-  sent again, as nothing had changed since the Hub accepted it, so the repair stayed until
-  another change or a reconnect.
+  back to the one the Hub holds (an entity renamed back, for example), or emptied. That
+  catalog was not sent again, as nothing had changed since the Hub accepted it, and an emptied
+  export sent nothing, so the repair stayed until another change or a reconnect.
 
 ## [0.1.17] - 2026-12-14
 

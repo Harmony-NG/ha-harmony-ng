@@ -218,7 +218,8 @@ class HaBridge:
         """Use another export, chosen in the options flow, and send its catalog."""
         self._export = tuple(export)
         self._listen()
-        if self.active:
+        if self.active or self._refused_since_ack:
+            # With nothing left to export after a refusal, the send takes the repair away
             self._schedule(0)
 
     @callback
@@ -355,6 +356,9 @@ class HaBridge:
                 # Nothing exported, nothing held, no reporter waiting: nothing to say. Nor
                 # an empty catalog for the reporter over exported devices this entry does
                 # not know: it would take them out of the export (12.2)
+                if not self._needed:
+                    # Nothing is wanted from the Hub: a refusal is moot
+                    self._clear_issues()
                 return
             if self._acked_here and body == self._hub_body and not self._refused_since_ack:
                 # Unchanged (a rename of an entity id, a state that came back): the
@@ -445,7 +449,6 @@ class HaBridge:
         self.catalog = catalog
         self._hub_body = body
         self._acked_here = True
-        self._refused_since_ack = False
         self.device_ids = {
             str(item["key"]): str(item["deviceId"])
             for item in reply.get("devices") or ()
@@ -473,10 +476,7 @@ class HaBridge:
         if reply.get("keptNames"):
             # The next catalog sends the kept names, so the catalog matches the Hub
             self.catalog = self.build()
-        with ir.async_refresh_issues(
-            self.hass, DOMAIN, issue_ids=BRIDGE_ISSUES, config_entry_id=self.entry.entry_id
-        ):
-            pass
+        self._clear_issues()
         if not self._hub_holds:
             # The Hub dropped every device: nothing to do until something is exported
             self._listen()
@@ -486,6 +486,14 @@ class HaBridge:
     def _notify_accepted(self) -> None:
         for listener in list(self._accepted_listeners):
             listener()
+
+    @callback
+    def _clear_issues(self) -> None:
+        self._refused_since_ack = False
+        with ir.async_refresh_issues(
+            self.hass, DOMAIN, issue_ids=BRIDGE_ISSUES, config_entry_id=self.entry.entry_id
+        ):
+            pass
 
     @callback
     def _refused(self, issue: str, placeholders: dict[str, str]) -> None:

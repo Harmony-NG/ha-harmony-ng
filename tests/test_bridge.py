@@ -375,12 +375,36 @@ async def test_the_repair_goes_with_the_accepted_name_back(
     assert bridge_hub.answers[-1].get("ok") is True
     await until(lambda: not issues(hass))
     assert entry.runtime_data.bridge.is_bridge
-    # Accepted again: the same catalog is not sent once more
-    er.async_get(hass).async_update_entity(tv.entity_id, name="Telly")
-    hass.states.async_set(tv.entity_id, "on")
+    # Accepted again: a change the Hub does not see sends nothing once more
+    before = bridge(entry).catalog
+    er.async_get(hass).async_update_entity(tv.entity_id, icon="mdi:television")
     later(hass, 1.1)
-    await hass.async_block_till_done()
+    await until(lambda: bridge(entry).catalog is not before)
     assert len(bridge_hub.catalogs) == sent + 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("accepted_first", [False, True])
+async def test_the_repair_goes_with_the_export(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, *, accepted_first: bool
+) -> None:
+    """A refused export emptied: nothing is wanted from the Hub, the repair goes."""
+    tv = add(hass, "switch.tv", name="Telly")
+    bridge_hub.store_too_large = not accepted_first
+    entry = await set_up(hass, bridge_hub, tv)
+    await acked(entry)
+    if accepted_first:
+        bridge_hub.store_too_large = True
+        allow_change(entry, bridge_hub)
+        er.async_get(hass).async_update_entity(tv.entity_id, name="Telly 413")
+        later(hass, 1.1)
+    await until(lambda: issues(hass) == {ISSUE_BRIDGE_REFUSED})
+    bridge_hub.store_too_large = False
+    sent = len(bridge_hub.catalogs)
+    bridge(entry).async_set_export([])
+    await until(lambda: not issues(hass))
+    # Only a catalog that took devices off the Hub could have been sent
+    assert len(bridge_hub.catalogs) == sent + accepted_first
     await hass.config_entries.async_unload(entry.entry_id)
 
 
