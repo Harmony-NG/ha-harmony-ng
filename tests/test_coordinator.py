@@ -51,16 +51,22 @@ async def test_events_update_state(
 
 
 async def test_connection_loss_and_recovery(
-    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     fetches = fetch_count(fake_transport)
     fake_transport.drop()
     await hass.async_block_till_done()
     assert hass.states.get(ACTIVITY_STATE).state == STATE_UNAVAILABLE
     assert hass.states.get(BATTERY).state == STATE_UNAVAILABLE
+    assert "The connection to the Hub is back" not in caplog.text
 
     fake_transport.restore()
+    fake_transport.push(load_frames("ws_rf_status")[0])
     await hass.async_block_till_done()
+    assert caplog.text.count("The connection to the Hub is back") == 1
     assert hass.states.get(ACTIVITY_STATE).state == "idle"
     assert hass.states.get(BATTERY).state == "87"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
@@ -87,6 +93,42 @@ async def test_config_change_triggers_refetch(
     fake_transport.push({"type": "config_changed", "files": ["settings"], "seq": 90, "ts": 1})
     fake_transport.push({"type": "config_changed", "files": ["devices"], "seq": 91, "ts": 1})
     fake_transport.push({"type": "config_changed", "files": ["activities"], "seq": 92, "ts": 1})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert fetch_count(fake_transport) == fetches + 1
+
+
+@pytest.mark.parametrize("follower", ["bridge/ws_ha_bridge", "ws_rf_status"])
+async def test_an_event_after_a_config_change_keeps_the_refetch(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    follower: str,
+) -> None:
+    """After a catalog the Hub sends config_changed, then ha_bridge, within milliseconds.
+
+    The event that follows must not cancel the refetch the first one asked for.
+    """
+    fetches = fetch_count(fake_transport)
+    fake_transport.push({"type": "config_changed", "files": ["devices"], "seq": 91, "ts": 1})
+    await hass.async_block_till_done()
+    fake_transport.push(load_frames(follower)[0])
+    fake_transport.push({"type": "config_changed", "files": ["settings"], "seq": 92, "ts": 1})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert fetch_count(fake_transport) == fetches + 1
+
+
+async def test_an_event_after_a_gap_keeps_the_refetch(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    fetches = fetch_count(fake_transport)
+    fake_transport.drop()
+    fake_transport.restore(gap=True)
+    await hass.async_block_till_done()
+    fake_transport.push(load_frames("ws_rf_status")[0])
     await hass.async_block_till_done()
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
     await hass.async_block_till_done()

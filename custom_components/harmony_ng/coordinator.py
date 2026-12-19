@@ -566,7 +566,16 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             self._async_remove_stale(old, state)
             self._async_refresh_devices(old, state)
         if self.data is not None or self.last_update_success is False:
-            self.async_set_updated_data(state)
+            # Not async_set_updated_data: it cancels a pending refetch, and the
+            # Hub follows config_changed with more events (ha_bridge) within the
+            # refetch cooldown. With no polling interval it adds nothing else.
+            if self.data is not None and not self.last_update_success:
+                # async_set_update_error logged the loss; nothing in Home
+                # Assistant logs the way back when no refresh brings it
+                _LOGGER.info("The connection to the Hub is back")
+            self.data = state
+            self.last_update_success = True
+            self.async_update_listeners()
         if self._discovery_checked and state.hub.ha_discovery != self._ha_discovery:
             self.async_refresh_discovery_issue(state.hub.ha_discovery)
 
