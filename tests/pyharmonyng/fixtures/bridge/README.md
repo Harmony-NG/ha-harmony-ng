@@ -8,5 +8,5 @@ The fake Hub of the bridge tests and the library tests both check these shapes, 
 on the Hub side can be checked against the same messages.
 
 One change ahead of the docs: the grouped device of `catalog.json` is named "Actions Living
-room", as the integration names it since 0.1.18; the 12.2 example still says "Scenes Living
+room", as the integration names it since 1.0.0; the 12.2 example still says "Scenes Living
 room" until the core docs follow.

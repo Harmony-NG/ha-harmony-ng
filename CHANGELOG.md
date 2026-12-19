@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-19
+
 ### Added
 
 - Export to Harmony-NG shows a preview before anything is sent: each Hub device with its area,
@@ -395,7 +397,8 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...HEAD
+[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...v1.0.0
 [0.1.17]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.14...v0.1.15
