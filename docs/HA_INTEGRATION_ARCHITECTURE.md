@@ -475,7 +475,7 @@ pyharmonyng was free on 2026-11-06.
 ## As built
 
 Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last five paragraphs add 0.1.13,
-0.1.17 and 0.1.18. The firmware specification's status table says which firmware parts are merged upstream, open or not
+0.1.17 and 1.0.0. The firmware specification's status table says which firmware parts are merged upstream, open or not
 posted yet.
 
 **Infrared capture.** The capture state is part of the Hub's status fields, so it is in the snapshot's hub object and
@@ -560,7 +560,7 @@ never sends an empty catalog over exported devices the entry no longer knows. Re
 again after 5 s, and a change of the Hub's bridge status checks again at once. The fake Hub checks every report as the
 firmware's device_state.c does.
 
-**Export names and preview (0.1.18).** The first export to a real Hub (Harmony-NG 4.0.1) showed two names to fix. A Hub
+**Export names and preview (1.0.0).** The first export to a real Hub (Harmony-NG 4.0.1) showed two names to fix. A Hub
 device now takes the entity's own registry name alone (the one the user set, or the one Home Assistant keeps when a
 device is renamed), and the full name (device, then entity) only without one, so a named switch is no longer prefixed
 with its device's name. The grouped device of an area is "Actions" and the area's name instead of "Scenes"; its key and

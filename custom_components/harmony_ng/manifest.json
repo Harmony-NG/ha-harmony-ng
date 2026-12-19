@@ -17,7 +17,7 @@
   "issue_tracker": "https://github.com/Harmony-NG/ha-harmony-ng/issues",
   "quality_scale": "platinum",
   "requirements": [],
-  "version": "0.1.18",
+  "version": "1.0.0",
   "zeroconf": [
     {
       "type": "_harmony-ng._tcp.local."
