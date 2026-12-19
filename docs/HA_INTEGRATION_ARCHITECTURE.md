@@ -346,8 +346,8 @@ entity registry.
 | button | Wake remote | command, PR #81 | Remote slot | config | per slot |
 | button | Sleep remote | command | Remote slot | config | per slot |
 | button | Cancel activity | command | Hub | config | resets a stuck interlock |
-| event | Remote button | button events | Remote slot | none | event types press and release with the button name as attribute; uses the standard button event types |
-| event | Hub button | button events without a slot | Hub | none | as built in 0.1.14: keys that come from no RF remote, such as a Bluetooth remote's |
+| event | Remote button | button events | Remote slot | none | event types press, release and tap (1.0.0: a short press of a key with a long or double press) with the button name and press type as attributes; uses the standard button event types |
+| event | Hub button | button events without a slot | Hub | none | as built in 0.1.14: keys that come from no RF remote, such as a Bluetooth remote's; tap since 1.0.0 |
 | event | Device commands | button events without a slot | MQTT-type device (child device) | none | as built in 0.1.14: fires on every command the Hub sends to the device, with the command as attribute |
 | update | Hub firmware | update-status endpoints | Hub | config | first release; installed version from the status, latest from the Hub's release check polled daily; install calls update-apply and the Hub restarts |
 | infrared | IR emitter, one per output: front blaster, jack 1, jack 2 | raw IR endpoint | Hub | none | first release; subclasses InfraredEmitterEntity; Home Assistant supplies raw timings and a carrier, the Hub never sees Pronto; lets core IR integrations such as lg_infrared or samsung_infrared use the Hub as their blaster |

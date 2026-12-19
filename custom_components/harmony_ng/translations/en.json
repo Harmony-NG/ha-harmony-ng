@@ -188,7 +188,8 @@
           "event_type": {
             "state": {
               "press": "Press",
-              "release": "Release"
+              "release": "Release",
+              "tap": "Tap"
             }
           }
         }
@@ -199,7 +200,8 @@
           "event_type": {
             "state": {
               "press": "Press",
-              "release": "Release"
+              "release": "Release",
+              "tap": "Tap"
             }
           }
         }

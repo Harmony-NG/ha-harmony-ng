@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kind, commands and whether it reports its state, the changes against what the Hub holds now
   (new, renamed and leaving devices, commands gained and lost), what is left out and why, and
   what the remotes show. Save sends it; Change the selection goes back with the selection kept.
+- The remote and Hub Button `event` entities fire `tap`, with a new `press_type` attribute.
+  Since Harmony-NG 4.0.1 a key that also has a long or double press sends one `tap` for a short
+  press, and press and release with `pressType` `long` or `double` otherwise; until now Home
+  Assistant missed those short presses. A remote slot's key a client tapped fires `tap` too.
 
 ### Changed
 

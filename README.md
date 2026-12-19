@@ -59,8 +59,8 @@ no longer speak the Logitech protocol.
   Commands `event` entity that fires on every command the Hub sends to it, whether from a remote
   key, an activity step, the Hub's web UI or Home Assistant, so Home Assistant can act on it.
 - Per remote: battery, voltage, charging and configuration-sync sensors, wake and sleep buttons,
-  and an `event` entity for every key press and release. Keys that come from no RF remote, such
-  as a Bluetooth remote's, fire the Hub's own Button `event` entity.
+  and an `event` entity for every key press, release and tap. Keys that come from no RF remote,
+  such as a Bluetooth remote's, fire the Hub's own Button `event` entity.
 - Infrared emitters for the front blaster and the two emitter jacks, usable by Home Assistant's
   infrared integrations (LG, Samsung, Marantz, Dyson and others) as their transmitter.
 - Services for device commands on chosen outputs, Bluetooth keys, Help and cancel.
@@ -200,7 +200,10 @@ All actions target the Hub device; the entity action `harmony_ng.sync` targets t
 ### Triggers and conditions
 
 Every remote has an `event` entity that fires on each key press and release with the key name,
-the mapped device and command as attributes; use it with the **event** trigger. Each MQTT-type
+the mapped device and command as attributes; use it with the **event** trigger. A key that also
+has a long or double press on the Hub fires one `tap` for a short press, once the Hub has told
+the presses apart, and press and release for a long or double press; the `press_type`
+attribute says which (`short`, `long` or `double`). Each MQTT-type
 device's Commands `event` entity fires the same way for every command the Hub sends to that
 device, with the command as attribute, and the Hub's Button `event` entity for keys that come
 from no RF remote (a Bluetooth remote's), with the source as attribute. Activity changes

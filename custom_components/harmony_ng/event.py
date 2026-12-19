@@ -13,16 +13,20 @@ from .pyharmonyng import Device, RemoteButton
 
 EVENT_PRESS = "press"
 EVENT_RELEASE = "release"
+EVENT_TAP = "tap"
+"""A whole short press: the Hub sends it instead of press and release for a key that also has a
+long or double press, once it has told them apart, and for a remote slot's key a client tapped.
+Commands sent to MQTT-type devices are never taps."""
 
 BUTTON_DESCRIPTION = EventEntityDescription(
     key="button",
     device_class=EventDeviceClass.BUTTON,
-    event_types=[EVENT_PRESS, EVENT_RELEASE],
+    event_types=[EVENT_PRESS, EVENT_RELEASE, EVENT_TAP],
 )
 HUB_BUTTON_DESCRIPTION = EventEntityDescription(
     key="hub_button",
     device_class=EventDeviceClass.BUTTON,
-    event_types=[EVENT_PRESS, EVENT_RELEASE],
+    event_types=[EVENT_PRESS, EVENT_RELEASE, EVENT_TAP],
 )
 DEVICE_COMMANDS_DESCRIPTION = EventEntityDescription(
     key="commands",
@@ -57,7 +61,7 @@ async def async_setup_entry(
 
 
 class HarmonyNgButtonEvent(HarmonyNgEntity, EventEntity):
-    """Fires for every key press and release on the remote in one slot."""
+    """Fires for every key press, release and tap on the remote in one slot."""
 
     entity_description: EventEntityDescription
 
@@ -74,7 +78,7 @@ class HarmonyNgButtonEvent(HarmonyNgEntity, EventEntity):
 
     @callback
     def _handle_button(self, button: RemoteButton) -> None:
-        if button.action not in (EVENT_PRESS, EVENT_RELEASE):
+        if button.action not in self.event_types:
             return
         self._trigger_event(button.action, _event_data(button))
         self.async_write_ha_state()
@@ -96,7 +100,7 @@ class HarmonyNgHubButtonEvent(HarmonyNgEntity, EventEntity):
 
     @callback
     def _handle_button(self, button: RemoteButton) -> None:
-        if button.action not in (EVENT_PRESS, EVENT_RELEASE):
+        if button.action not in self.event_types:
             return
         self._trigger_event(button.action, _event_data(button))
         self.async_write_ha_state()
@@ -108,6 +112,7 @@ def _event_data(button: RemoteButton) -> dict[str, str | None]:
         "device_id": button.device_id,
         "command": button.command,
         "source": button.source,
+        "press_type": button.press_type,
     }
 
 
@@ -147,7 +152,7 @@ class HarmonyNgDeviceCommandEvent(HarmonyNgEntity, EventEntity):
 
     @callback
     def _handle_command(self, button: RemoteButton) -> None:
-        if button.action not in (EVENT_PRESS, EVENT_RELEASE):
+        if button.action not in self.event_types:
             return
         self._trigger_event(button.action, _event_data(button))
         self.async_write_ha_state()
