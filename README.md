@@ -104,7 +104,7 @@ The Hub is found automatically on the local network. Otherwise add the integrati
 | Parameter | Where | Meaning |
 | --- | --- | --- |
 | Host, port | setup and reconfigure | The Hub's address and API port, 8089 by default |
-| Personal Access Token | setup, reauthenticate, reconfigure | Only when the Hub has authentication enabled; create one in the Hub's web UI under Users |
+| Personal Access Token | setup, reauthenticate, reconfigure | Only when the Hub has authentication enabled; create one in the Hub's web app under Settings, Users and access, Make an access token (role Admin to export entities) |
 | Default activity | options | Activity started by `remote.turn_on` without an activity: the previous one or a named one |
 | Delay between commands | options | Seconds between the commands of one `remote.send_command` call, 0.4 by default |
 | Export to Harmony-NG | options | Home Assistant entities the Hub gets as devices (see below) |
@@ -117,10 +117,10 @@ its address.
 The integration talks to the Hub directly, over its REST API and its WebSocket. Releases up to
 0.1.12 could also go through MQTT; that transport was removed in 0.1.13, as decided in
 [Harmony-NG discussion 351](https://github.com/iranl/harmony-ng/discussions/351): one path to
-build and test, and the coming Home Assistant bridge needs the WebSocket anyway. An entry set up
-on MQTT moves to the API on the next start, with the same entities, using the Hub address stored
-when it was added (kept current by discovery). If that address no longer reaches the Hub, see
-Troubleshooting.
+build and test, and the Home Assistant bridge (Harmony-NG 4.0.1) needs the WebSocket anyway. An
+entry set up on MQTT moves to the API on the next start, with the same entities, using the Hub
+address stored when it was added (kept current by discovery). If that address no longer reaches
+the Hub, see Troubleshooting.
 The Hub's own MQTT, including Home Assistant MQTT discovery, is not affected and stays available
 for those who use the Hub without this integration.
 
@@ -129,7 +129,8 @@ for those who use the Hub without this integration.
 The options step **Export to Harmony-NG** turns Home Assistant entities into Hub devices, so a
 remote key, a screen button or an activity can switch a light, close a blind or run a scene. It
 follows section 12 of the Harmony-NG API: the Hub sends each command back to Home Assistant,
-which runs it as a service call.
+which runs it as a service call. The Harmony-NG guide covers the Hub's side:
+[Home Assistant devices on the Hub](https://github.com/iranl/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge).
 
 - A light, switch, input boolean, fan, cover or media player becomes one Hub device, with the
   commands it supports: power on, off and toggle, steps such as Brightness + or Volume +, a
@@ -137,21 +138,26 @@ which runs it as a service call.
   Input command. The scenes, scripts and buttons of an area become one device together.
 - The Hub keeps a command's first name, so key bindings never break; names and areas follow
   Home Assistant.
-- It needs firmware with the Home Assistant bridge (the `ha_bridge` capability), authentication
-  on, and the Personal Access Token of an admin account on this entry. The step says what is
-  missing. It also refuses a choice the Hub would refuse: more than 64 devices, more than 24
-  scenes, scripts and buttons in an area, or a name already used by a Hub device.
+- It needs Harmony-NG 4.0.1 or newer (the `ha_bridge` capability), authentication on, and the
+  Personal Access Token of an admin account on this entry. The step says what is missing. It
+  also refuses a choice the Hub would refuse: more than 64 devices, more than 24 scenes, scripts
+  and buttons in an area, or a name already used by a Hub device.
 - One Home Assistant instance at a time is the Hub's bridge. To move a Hub to another
-  instance, use Forget in the Hub's web UI.
+  instance, make it forget the current one with `POST /api/ha-bridge/forget` and an admin token
+  (section 12 of the Harmony-NG API); a Forget button in the Hub's web app is planned.
+- The Hub refuses commands to exported devices that come through port 8088 (the Logitech
+  protocol), or through its MQTT unless it logs in to the broker with a user name and password:
+  they would reach Home Assistant without a user.
 - Nothing changes while nothing is exported: no catalog, no request, no new entity. Exported
   entities get no Harmony NG device or entity in Home Assistant.
 
 ### Reporting device state to the Hub
 
-On firmware that takes device state reports (Harmony-NG `device_state_reports`), Home Assistant
-tells the Hub whether its devices are on, which input they are on, and for media players the
-volume, mute, playing state and app. The Hub shows it, and its activity engine will use power and
-input to skip steps that are already done.
+On Harmony-NG 4.0.0 or newer (the `device_state_reports` capability), Home Assistant tells the
+Hub whether its devices are on, which input they are on, and for media players the volume, mute,
+playing state and app. The Hub shows it, and its activity engine will use power and input to skip
+steps that are already done. The Harmony-NG guide covers the Hub's side:
+[Device state from Home Assistant](https://github.com/iranl/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant).
 
 - Exported entities report their own state: the export marks each of them as reported.
 - A plain Hub device, such as an infrared TV, takes its state from an entity you choose in the
@@ -253,22 +259,21 @@ A name you set in Home Assistant stays in front.
 
 ## Known limitations
 
-- The Hub needs harmony-ng firmware with the event bus. The integration refuses older firmware
+- The Hub needs Harmony-NG firmware with the event bus. The integration refuses older firmware
   and raises a repair issue saying so.
 - A remote running older firmware does not report its unit id; it is then identified by its
   slot until the id arrives, and re-keyed automatically when it does.
 - Infrared emitters send raw timings only; Pronto codes go through the Hub's own device
   commands, not through the emitter entities.
-- Firmware that pushes its update state (the `update_state` capability, from harmony-ng v4)
+- Firmware that pushes its update state (the `update_state` capability, from Harmony-NG 4.0.0)
   reports an install's progress and result at once. On older firmware the integration reads the
   Hub's update state every few seconds while an install runs.
 - A remote's product name (Harmony Ultimate, Elite, 950 and so on) needs firmware that reports
   it. Until then a touchscreen remote is shown as "Harmony remote" without a model.
-- Reporting device state needs firmware with device state reports (Harmony-NG pull request 436,
-  not released yet). A cover reports its position but no power: Home Assistant has none for it.
-- Exporting entities needs firmware with the Home Assistant bridge, which no Harmony-NG release
-  has yet. The Hub shows no state for exported devices, and the remotes show their command names
-  until their firmware shows labels.
+- Reporting device state needs Harmony-NG 4.0.0 or newer. A cover reports its position but no
+  power: Home Assistant has none for it.
+- Exporting entities needs Harmony-NG 4.0.1 or newer. The remotes show the exported commands'
+  names until their firmware shows labels.
 
 ## Troubleshooting
 
