@@ -569,6 +569,10 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             # Not async_set_updated_data: it cancels a pending refetch, and the
             # Hub follows config_changed with more events (ha_bridge) within the
             # refetch cooldown. With no polling interval it adds nothing else.
+            if self.data is not None and not self.last_update_success:
+                # async_set_update_error logged the loss; nothing in Home
+                # Assistant logs the way back when no refresh brings it
+                _LOGGER.info("The connection to the Hub is back")
             self.data = state
             self.last_update_success = True
             self.async_update_listeners()

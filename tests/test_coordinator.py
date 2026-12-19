@@ -51,16 +51,22 @@ async def test_events_update_state(
 
 
 async def test_connection_loss_and_recovery(
-    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     fetches = fetch_count(fake_transport)
     fake_transport.drop()
     await hass.async_block_till_done()
     assert hass.states.get(ACTIVITY_STATE).state == STATE_UNAVAILABLE
     assert hass.states.get(BATTERY).state == STATE_UNAVAILABLE
+    assert "The connection to the Hub is back" not in caplog.text
 
     fake_transport.restore()
+    fake_transport.push(load_frames("ws_rf_status")[0])
     await hass.async_block_till_done()
+    assert caplog.text.count("The connection to the Hub is back") == 1
     assert hass.states.get(ACTIVITY_STATE).state == "idle"
     assert hass.states.get(BATTERY).state == "87"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))

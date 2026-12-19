@@ -301,8 +301,8 @@ class HubState:
   refetch the first had asked for, so the inventory stayed stale until the next one.
 - `on_connection(False)` sets `connected=False` and reports the loss through
   `async_set_update_error`, so every entity turns unavailable and Home Assistant logs the loss
-  once; the snapshot of the reconnect restores the state through `async_set_updated_data`, which
-  logs the recovery (`log-when-unavailable`, no manual logging).
+  once; the snapshot of the reconnect restores the state, and the coordinator logs the way back
+  once at info, since no refresh runs to log it (`log-when-unavailable`).
 - `last_activity_id` is kept across power off for the remote entity's `last_activity` attribute
   and the `previous activity` option.
 - **As built** (0.1.7): the Hub lists PowerOff (id `-1`) with the activities, as the Logitech configuration does. The

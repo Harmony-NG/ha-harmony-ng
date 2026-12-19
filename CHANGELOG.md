@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read 2 seconds later, and any event from the Hub in those 2 seconds cancelled the read. After
   an export the Hub always sends one, so the integration kept the devices as they were before
   it: names changed by the export, and devices added or removed on the Hub, showed only after a
-  restart. The same happened after a reconnect that missed events.
+  restart, a reload or the next change on the Hub. The same happened after a reconnect that
+  missed events.
+- The way back after the connection to the Hub dropped is logged once, as the loss is.
 
 ## [1.0.0] - 2026-12-19
 
