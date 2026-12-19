@@ -557,9 +557,11 @@ async def _check_export(
 async def _describe(runtime: HarmonyNgData, catalog: Catalog) -> str:
     """Return the preview of `catalog` against the devices the Hub holds now."""
     status = runtime.coordinator.data.ha_bridge if runtime.coordinator.data else None
+    # 12.1: the Hub refuses another instance while it holds that instance's devices
     if (
         status is not None
         and status.instance is not None
+        and status.devices
         and not runtime.bridge.stores_us(status.instance)
     ):
         return describe_export(catalog, None, other_instance=status.name or status.instance)

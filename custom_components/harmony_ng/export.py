@@ -563,7 +563,7 @@ def build_catalog(
             )
         )
     left_out.extend(
-        LeftOut(device.key, f"more than {MAX_DEVICES} devices") for device in devices[MAX_DEVICES:]
+        LeftOut(device.name, f"more than {MAX_DEVICES} devices") for device in devices[MAX_DEVICES:]
     )
     return Catalog(
         instance=instance,

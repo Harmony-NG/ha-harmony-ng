@@ -439,7 +439,8 @@ class HaCommand:
             key=key,
             name=name,
             label=_opt_str(data, "label") or name,
-            exported=_bool(_dict(data, "ha"), "exported"),
+            # Only an explicit false is not exported, as the firmware reads it
+            exported=_bool(_dict(data, "ha"), "exported", default=True),
         )
 
 
@@ -485,6 +486,8 @@ class Device:
             if isinstance(item, Mapping) and (name := _opt_str(item, "name")) is not None
         ]
         names = tuple(name for name, _ in items)
+        ha = _dict(data, "ha")
+        ha_key = _opt_str(ha, "key")
         return cls(
             id=_str(data, "id"),
             name=_str(data, "name", "label"),
@@ -494,8 +497,9 @@ class Device:
             control_port=_int(data, "controlPort", "control_port"),
             commands=names,
             mqtt=_is_mqtt_device(data),
-            ha_key=_opt_str(_dict(data, "ha"), "key"),
-            ha_exported=_bool(_dict(data, "ha"), "exported"),
+            ha_key=ha_key,
+            # Only an explicit false is not exported, as the firmware reads it
+            ha_exported=ha_key is not None and _bool(ha, "exported", default=True),
             ha_commands=tuple(
                 command
                 for item in _list(data, "commands")

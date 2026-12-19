@@ -468,7 +468,11 @@ async def test_limits(hass: HomeAssistant) -> None:
     switches = [add(hass, f"switch.s{n:02}", name=f"Switch {n:02}") for n in range(66)]
     catalog = build(hass, *switches)
     assert len(catalog.devices) == 64
-    assert [o.reason for o in catalog.left_out] == ["more than 64 devices"] * 2
+    # Named as the user will read them in the preview
+    assert [(o.entity, o.reason) for o in catalog.left_out] == [
+        ("Switch 64", "more than 64 devices"),
+        ("Switch 65", "more than 64 devices"),
+    ]
     scenes = [add(hass, f"scene.s{n:02}", name=f"Scene {n:02}") for n in range(26)]
     catalog = build(hass, *scenes)
     assert len(catalog.devices[0].commands) == 24

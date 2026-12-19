@@ -65,19 +65,20 @@ def describe_export(
             "\n".join(
                 [
                     "**Left out**",
+                    "",
                     *(f"- {_md(left.entity)}: {_md(left.reason)}" for left in catalog.left_out),
                 ]
             )
         )
-    sections.append(f"**Remotes**\n{REMOTES}")
+    sections.append(f"**Remotes**\n\n{REMOTES}")
     return "\n\n".join(sections)
 
 
 def _devices(catalog: Catalog) -> str:
     if not catalog.devices:
-        return "**On the Hub**\nNo Home Assistant device: nothing is exported."
+        return "**On the Hub**\n\nNo Home Assistant device: nothing is exported."
     count = len(catalog.devices)
-    lines = [f"**On the Hub: {count} device{'s' if count != 1 else ''}**"]
+    lines = [f"**On the Hub: {count} device{'s' if count != 1 else ''}**", ""]
     lines.extend(_device(device) for device in catalog.devices)
     return "\n".join(lines)
 
@@ -96,7 +97,7 @@ def _device(device: ExportDevice) -> str:
 def _changes(
     catalog: Catalog, hub_devices: Sequence[Device] | None, other_instance: str | None
 ) -> str:
-    title = "**Changes on the Hub**"
+    title = "**Changes on the Hub**\n"
     if other_instance is not None:
         return (
             f"{title}\nThe Hub holds the export of another Home Assistant "

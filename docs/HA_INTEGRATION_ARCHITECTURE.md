@@ -474,9 +474,9 @@ pyharmonyng was free on 2026-11-06.
 
 ## As built
 
-Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last four paragraphs add 0.1.13
-and 0.1.17. The firmware specification's status table says which firmware parts are merged upstream, open or not posted
-yet.
+Status on 2026-11-09, with integration release 0.1.7 and firmware specification 1.1; the last five paragraphs add 0.1.13,
+0.1.17 and 0.1.18. The firmware specification's status table says which firmware parts are merged upstream, open or not
+posted yet.
 
 **Infrared capture.** The capture state is part of the Hub's status fields, so it is in the snapshot's hub object and
 in MQTT `<base>/hub`: `ir_capture`, plus `ir_capture_error` only while the receiver has a problem. Every change is

@@ -158,6 +158,8 @@ def test_exported_device() -> None:
                 },
                 {"name": "BrightnessUp", "ha": {"key": "bright_up", "exported": False}},
                 {"name": "Unkeyed", "label": "Left by an import"},
+                # Only an explicit false is not exported (firmware: cJSON_IsFalse)
+                {"name": "Mute", "ha": {"key": "mute"}},
             ],
         }
     )
@@ -165,7 +167,9 @@ def test_exported_device() -> None:
     assert [(c.key, c.name, c.label, c.exported) for c in device.ha_commands] == [
         ("toggle", "PowerToggle", "Toggle", True),
         ("bright_up", "BrightnessUp", "BrightnessUp", False),
+        ("mute", "Mute", "Mute", True),
     ]
+    assert Device.from_json({"id": "2", "name": "Y", "ha": {"key": "k"}}).ha_exported is True
     plain = Device.from_json({"id": "1", "name": "TV", "commands": [{"name": "PowerOn"}]})
     assert (plain.ha_key, plain.ha_exported, plain.ha_commands) == (None, False, ())
 

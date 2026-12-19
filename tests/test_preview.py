@@ -92,11 +92,11 @@ def test_devices_as_the_hub_will_show_them() -> None:
         ),
         [],
     )  # fmt: skip
-    assert text.startswith("**On the Hub: 3 devices**\n")
+    assert text.startswith("**On the Hub: 3 devices**\n\n")
     assert "- **Living lights** (Living room, light, reports its state): On, Off\n" in text
     assert "- **Fan** (no area, fan, no state): Speed +\n" in text
     assert "- **Actions Living room** (Living room, actions): Dinner, Movie\n" in text
-    assert text.endswith(f"**Remotes**\n{REMOTES}")
+    assert text.endswith(f"**Remotes**\n\n{REMOTES}")
     assert "**Left out**" not in text
 
 
@@ -124,6 +124,7 @@ def test_changes_against_the_hub() -> None:
     assert changes.split("\n") == (
         [
             "",
+            "",
             "- New: **Kettle**",
             "- Renamed: **Switch Pedonale** (was: Shelly 1 Gen4 - Pedonale Switch Pedonale)",
             "- Back in the export: **Lamp**",
@@ -140,20 +141,20 @@ def test_changes_against_the_hub() -> None:
 
 def test_no_change() -> None:
     text = describe_export(catalog(device("a", "Fan", "Toggle")), [held("a", "Fan", "toggle")])
-    assert "**Changes on the Hub**\nNone: the Hub already holds this export." in text
+    assert "**Changes on the Hub**\n\nNone: the Hub already holds this export." in text
     assert LEAVING not in text
 
 
 def test_an_empty_export() -> None:
     """Nothing chosen: what the Hub holds leaves."""
     text = describe_export(catalog(), [held("a", "Fan", "toggle")])
-    assert text.startswith("**On the Hub**\nNo Home Assistant device: nothing is exported.")
+    assert text.startswith("**On the Hub**\n\nNo Home Assistant device: nothing is exported.")
     assert "- Leaves the export: **Fan**\n\n" + LEAVING in text
 
 
 def test_left_out_as_warnings() -> None:
     text = describe_export(catalog(left_out=(LeftOut("cover.bare", "offers no command"),)), [])
-    assert "**Left out**\n- cover.bare: offers no command\n\n**Remotes**" in text
+    assert "**Left out**\n\n- cover.bare: offers no command\n\n**Remotes**" in text
 
 
 def test_hub_not_read_or_another_instance() -> None:

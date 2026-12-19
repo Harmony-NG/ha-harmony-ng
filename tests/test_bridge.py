@@ -981,7 +981,7 @@ async def test_export_preview_left_out_and_unread_hub(
     bridge_transport.errors["fetch_inventory"] = HarmonyNgConnectionError("down")
     result = await choose(hass, entry, lamp.entity_id, bare.entity_id)
     preview = result["description_placeholders"]["preview"]
-    assert "**Left out**\n- cover.bare: offers no command" in preview
+    assert "**Left out**\n\n- cover.bare: offers no command" in preview
     assert "The Hub's devices could not be read" in preview
     await save(hass, result)
     assert entry.options == {CONF_EXPORT: [lamp.id, bare.id]}
@@ -994,7 +994,7 @@ async def test_export_preview_another_instance(
     bridge_transport: FakeTransport,
     lamp: er.RegistryEntry,
 ) -> None:
-    """The Hub holds another Home Assistant's export: the preview says it will refuse."""
+    """The Hub holds another Home Assistant's devices: the preview says it will refuse."""
     entry = await set_up_fake(hass, admin_entry)
     coordinator = entry.runtime_data.coordinator
     status = HaBridgeStatus(
@@ -1003,6 +1003,14 @@ async def test_export_preview_another_instance(
     coordinator.async_set_updated_data(replace(coordinator.data, ha_bridge=status))
     result = await choose(hass, entry, lamp.entity_id)
     assert "another Home Assistant (Other home)" in result["description_placeholders"]["preview"]
+    # 12.1: without that instance's devices the Hub takes this one; compared as usual
+    coordinator.async_set_updated_data(
+        replace(coordinator.data, ha_bridge=replace(status, devices=0))
+    )
+    result = await choose(hass, entry, lamp.entity_id)
+    preview = result["description_placeholders"]["preview"]
+    assert "another Home Assistant" not in preview
+    assert "- New: **Lamp**" in preview
     await hass.config_entries.async_unload(entry.entry_id)
 
 
