@@ -34,6 +34,7 @@ from custom_components.harmony_ng.pyharmonyng import (
     AuthInfo,
     HaBridgeStatus,
     HarmonyNgConnectionError,
+    Inventory,
 )
 from homeassistant.components.media_player import MediaPlayerEntityFeature as Feature
 from homeassistant.const import CONF_HOST, CONF_PORT
@@ -313,13 +314,22 @@ async def test_refusals_raise_a_repair_until_a_catalog_passes(
     hass: HomeAssistant, bridge_hub: FakeBridgeHub
 ) -> None:
     """12.2: 400 with every clash, 413 and 500; the repair goes with the next accepted one."""
-    tv = add(hass, "switch.tv", name="lg oled tv")
+    tv = add(hass, "switch.tv", name="Telly")
     entry = await set_up(hass, bridge_hub, tv)
+    await acked(entry)
+    # A device made on the Hub that the integration has not read yet: its name is not
+    # known to be taken, so the Hub refuses the catalog that takes it
+    bridge_hub.plain_devices.append(
+        {**bridge_hub.plain_devices[0], "id": "70329999", "name": "Den TV"}
+    )
+    allow_change(entry, bridge_hub)
+    er.async_get(hass).async_update_entity(tv.entity_id, name="den tv")
+    later(hass, 1.1)
     await until(lambda: issues(hass))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BRIDGE_REFUSED)
     assert issue is not None
-    assert "LG OLED TV" not in issue.translation_placeholders["error"]
-    assert "lg oled tv (Hub device 70321456)" in issue.translation_placeholders["error"]
+    assert "Den TV" not in issue.translation_placeholders["error"]
+    assert "den tv (Hub device 70329999)" in issue.translation_placeholders["error"]
     for flag, code in (("store_too_large", 413), ("store_full", 500)):
         setattr(bridge_hub, flag, True)
         allow_change(entry, bridge_hub)
@@ -336,7 +346,7 @@ async def test_refusals_raise_a_repair_until_a_catalog_passes(
         )
         setattr(bridge_hub, flag, False)
     allow_change(entry, bridge_hub)
-    er.async_get(hass).async_update_entity(tv.entity_id, name="Telly")
+    er.async_get(hass).async_update_entity(tv.entity_id, name="Television")
     later(hass, 1.1)
     await until(lambda: bridge_hub.answers[-1].get("ok") is True)
     await until(lambda: not issues(hass))
@@ -842,7 +852,7 @@ async def test_export_step_checks_what_the_hub_would_refuse(
     bridge_transport: FakeTransport,
     lamp: er.RegistryEntry,
 ) -> None:
-    """No unique id, this integration's own entities, size, names; nothing is sent."""
+    """No unique id, this integration's own entities, size; nothing is sent."""
     entry = await set_up_fake(hass, admin_entry)
     hass.states.async_set("light.yaml_only", "on")
     own = next(
@@ -850,7 +860,6 @@ async def test_export_step_checks_what_the_hub_would_refuse(
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if e.domain == "button"
     )
-    clash = add(hass, "switch.soundbar", name="SOUNDBAR")
 
     async def problems(*entity_ids: str) -> str:
         result = await open_export(hass, entry)
@@ -863,7 +872,6 @@ async def test_export_step_checks_what_the_hub_would_refuse(
 
     assert "light.yaml_only has no unique id" in await problems("light.yaml_only")
     assert f"{own} belongs to this integration" in await problems(own)
-    assert await problems(clash.entity_id) == "SOUNDBAR is already a Hub device (Soundbar)"
     with patch("custom_components.harmony_ng.config_flow.MAX_FRAME", 100):
         assert "more than the 100 the Hub takes" in await problems(lamp.entity_id)
     assert bridge_transport.bridge_requests == []
@@ -1011,6 +1019,81 @@ async def test_export_preview_another_instance(
     preview = result["description_placeholders"]["preview"]
     assert "another Home Assistant" not in preview
     assert "- New: **Lamp**" in preview
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_hub_name_is_never_taken(hass: HomeAssistant, bridge_hub: FakeBridgeHub) -> None:
+    """A name a Hub device has gets a number: the Hub takes the catalog, the bridge seats."""
+    tv = add(hass, "switch.tv", name="lg oled tv")
+    entry = await set_up(hass, bridge_hub, tv)
+    await acked(entry)
+    assert bridge_hub.answers[-1]["ok"] is True
+    assert bridge_hub.ha_devices[tv.id]["entry"]["name"] == "lg oled tv 2"
+    assert not issues(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_the_hubs_own_devices_are_kept_apart(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """12.3: exported devices get no entity; the bridge and the preview still see them."""
+    kept = {
+        "id": "70329000",
+        "name": "Gate",
+        "type": "HomeAssistant",
+        "ha": {"key": "0" * 32, "exported": False},
+        "commands": [{"name": "Open", "ha": {"key": "open", "exported": False}}],
+    }
+    plain = [
+        {"id": d.id, "name": d.name, "type": d.type} for d in bridge_transport.inventory.devices
+    ]
+    bridge_transport.inventory = Inventory.from_json({"devices": [*plain, kept]})
+    entry = await set_up_fake(hass, admin_entry)
+    coordinator = entry.runtime_data.coordinator
+    assert [d.id for d in coordinator.data.inventory.ha_devices] == ["70329000"]
+    assert "70329000" not in [d.id for d in coordinator.data.inventory.devices]
+    assert [d.id for d in coordinator.hub_devices()][-1] == "70329000"
+    gate = add(hass, "switch.gate", name="Gate")
+    result = await choose(hass, entry, gate.entity_id)
+    preview = result["description_placeholders"]["preview"]
+    # The kept device's name is taken; it is not shown as leaving again
+    assert "- **Gate 2** (no area, switch, no state)" in preview
+    assert "Leaves the export" not in preview
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_export_save_shows_a_changed_export_again(
+    hass: HomeAssistant,
+    admin_entry: MockConfigEntry,
+    bridge_transport: FakeTransport,
+    lamp: er.RegistryEntry,
+) -> None:
+    """Save sends only what the preview showed: a change meanwhile is shown first."""
+    entry = await set_up_fake(hass, admin_entry)
+    result = await choose(hass, entry, lamp.entity_id)
+    registry = er.async_get(hass)
+    # A new entity id is the same entity: no "has no unique id"
+    registry.async_update_entity(lamp.entity_id, new_entity_id="light.reading")
+    result = await save(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {CONF_EXPORT: [lamp.id]}
+    # A rename while the preview is open
+    extra = add(hass, "switch.extra")
+    result = await choose(hass, entry, "light.reading", extra.entity_id)
+    registry.async_update_entity("light.reading", name="Reading lamp")
+    result = await save(hass, result)
+    assert result["step_id"] == "export_preview"
+    preview = result["description_placeholders"]["preview"]
+    assert preview.startswith("The export changed while the preview was open")
+    assert "**Reading lamp**" in preview
+    # Nothing saved yet
+    assert entry.options == {CONF_EXPORT: [lamp.id]}
+    result = await save(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {CONF_EXPORT: [lamp.id, extra.id]}
     await hass.config_entries.async_unload(entry.entry_id)
 
 

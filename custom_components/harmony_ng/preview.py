@@ -114,10 +114,10 @@ def _changes(
         if stored is None:
             lines.append(f"- New: {name}")
             continue
+        if not stored.ha_exported:
+            lines.append(f"- Back in the export: {name}")
         if stored.name != device.name:
             lines.append(f"- Renamed: {name} (was: {_md(stored.name)})")
-        elif not stored.ha_exported:
-            lines.append(f"- Back in the export: {name}")
         exported = {command.key: command for command in stored.ha_commands if command.exported}
         keys = {command.key for command in device.commands}
         added = [command.label for command in device.commands if command.key not in exported]
@@ -133,7 +133,7 @@ def _changes(
             lines.append(f"- Leaves the export: **{_md(stored.name)}**")
             leaving = True
     if not lines:
-        return f"{title}\nNone: the Hub already holds this export."
+        return f"{title}\nNo device or command is added, renamed or taken out."
     if leaving:
         # A paragraph of its own, not a continuation of the last item
         lines.extend(("", LEAVING))

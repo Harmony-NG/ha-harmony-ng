@@ -11,6 +11,7 @@ the entity is available, and reused while it is not.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 import hashlib
@@ -26,7 +27,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from .const import DOMAIN
-from .pyharmonyng import MAX_ADMIN_FRAME, encode_frame
+from .pyharmonyng import MAX_ADMIN_FRAME, Device, encode_frame
 
 # Domains the options flow offers. The grouped ones become one Hub device per area.
 EXPORT_DOMAINS: Final = (
@@ -364,12 +365,18 @@ def reliable(state: State | None) -> bool:
 def entity_name(hass: HomeAssistant, entry: er.RegistryEntry) -> str:
     """Return the entity's name for the Hub, cleaned.
 
-    A name the user set on the entity is taken alone: it already says what the user
-    calls it, and the device's name in front would repeat it. Otherwise the name as
-    Home Assistant shows it, the device's name included.
+    The entity's own name in the registry (`name`: one the user set, or the one Home
+    Assistant keeps when the user renames the entity's device) is taken alone: the
+    device's name in front would repeat it. Otherwise the name as Home Assistant shows
+    it, the device's name included.
     """
     if entry.name and (name := clean_text(entry.name)):
         return name
+    return full_name(hass, entry)
+
+
+def full_name(hass: HomeAssistant, entry: er.RegistryEntry) -> str:
+    """Return the entity's name as Home Assistant shows it, cleaned for the Hub."""
     name = clean_text(er.async_get_full_entity_name(hass, entry) or "")
     return name or clean_text(entry.original_name or "") or entry.entity_id.split(".", 1)[1]
 
@@ -489,6 +496,7 @@ def build_catalog(
     names: Mapping[str, Mapping[str, str]],
     profiles: Mapping[str, Profile],
     report_state: bool = False,
+    hub_devices: Iterable[Device] = (),
 ) -> Catalog:
     """Build the catalog of the exported entities.
 
@@ -503,6 +511,12 @@ def build_catalog(
             reliable (`reliable`).
         report_state: the Hub takes state reports (`device_state_reports`): each
             per-entity device says it will report (`state: true`, 12.2).
+        hub_devices: every device of the Hub, plain and `HomeAssistant`. A name may not
+            equal another Hub device's name or id (12.2), so those are taken: a device
+            gets the area or a number instead, and the Hub never refuses the catalog for
+            it. `HomeAssistant` devices this catalog does not list may stay on the Hub
+            (12.3), so their names are taken too, and those it keeps as not exported
+            take room among the 64.
     """
     registry = er.async_get(hass)
     left_out: list[LeftOut] = []
@@ -536,8 +550,17 @@ def build_catalog(
             continue
         singles.append((entry, entity_name(hass, entry), area_name(hass, area_id), commands))
 
-    devices: list[ExportDevice] = []
+    keys = {entry.id for entry, *_ in singles} | {grouped_key(area_id) for area_id in grouped}
     taken: set[str] = set()
+    kept = 0
+    for device in hub_devices:
+        taken.add(device.id.casefold())
+        if device.ha_key is None or device.ha_key not in keys:
+            taken.add(device.name.casefold())
+        if device.ha_key is not None and device.ha_key not in keys and not device.ha_exported:
+            kept += 1
+    room = max(0, MAX_DEVICES - kept)
+    devices: list[ExportDevice] = []
     for entry, name, area, commands in sorted(singles, key=lambda item: item[1].casefold()):
         devices.append(
             ExportDevice(
@@ -562,13 +585,14 @@ def build_catalog(
                 commands=_run_commands(hass, entries, names.get(key, {}), left_out),
             )
         )
-    left_out.extend(
-        LeftOut(device.name, f"more than {MAX_DEVICES} devices") for device in devices[MAX_DEVICES:]
-    )
+    reason = f"more than {MAX_DEVICES} devices"
+    if kept:
+        reason += f" with the {kept} the Hub keeps as not exported"
+    left_out.extend(LeftOut(device.name, reason) for device in devices[room:])
     return Catalog(
         instance=instance,
         name=clean_text(hass.config.location_name) or "Home Assistant",
-        devices=tuple(devices[:MAX_DEVICES]),
+        devices=tuple(devices[:room]),
         left_out=tuple(left_out),
         profiles=used_profiles,
     )
@@ -580,9 +604,18 @@ def _run_commands(
     stored: Mapping[str, str],
     left_out: list[LeftOut],
 ) -> tuple[ExportCommand, ...]:
-    """Return one `action` command per scene, script or button of an area, 24 at most."""
+    """Return one `action` command per scene, script or button of an area, 24 at most.
+
+    Labels follow `entity_name`; those two commands would share take the full name,
+    which tells them apart by their devices.
+    """
+    labels = [(entry, entity_name(hass, entry)) for entry in entries]
+    counts = Counter(label.casefold() for _, label in labels)
     labelled = sorted(
-        ((entry, entity_name(hass, entry)) for entry in entries),
+        (
+            (entry, full_name(hass, entry) if counts[label.casefold()] > 1 else label)
+            for entry, label in labels
+        ),
         key=lambda item: (item[1].casefold(), item[0].entity_id),
     )
     for entry, _ in labelled[MAX_COMMANDS:]:

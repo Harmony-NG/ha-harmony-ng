@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
@@ -335,7 +336,10 @@ class HarmonyNgOptionsFlow(OptionsFlowWithReload):
         super().__init__()
         # The entity ids chosen on the export step, kept for the preview and for a return
         self._chosen: list[str] | None = None
+        # What the preview shows: its text, the registry ids and the catalog it describes
         self._preview: str = ""
+        self._previewed: list[str] = []
+        self._shown: tuple[Any, ...] | None = None
 
     async def async_step_export(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the entities the Hub gets as devices (API.md 12), then see the preview."""
@@ -362,12 +366,12 @@ class HarmonyNgOptionsFlow(OptionsFlowWithReload):
         placeholders = {"problems": ""}
         if user_input is not None:
             self._chosen = list(user_input.get(CONF_EXPORT, []))
-            _, problems, catalog = await _check_export(self.hass, runtime, self._chosen)
-            if problems or catalog is None:
+            check = await _check_export(self.hass, runtime, self._chosen)
+            if check.problems or check.catalog is None:
                 errors["base"] = "export_refused"
-                placeholders["problems"] = "; ".join(problems)
+                placeholders["problems"] = "; ".join(check.problems)
             else:
-                self._preview = await _describe(runtime, catalog)
+                self._set_preview(runtime, check, check.catalog)
                 return await self.async_step_export_preview()
         if self._chosen is not None:
             # Back from the preview: the selection made in this flow
@@ -411,15 +415,42 @@ class HarmonyNgOptionsFlow(OptionsFlowWithReload):
         runtime = getattr(entry, "runtime_data", None)
         if runtime is None or runtime.coordinator.data is None:
             return self.async_abort(reason="not_loaded")
-        chosen = self._chosen or []
-        export, problems, _ = await _check_export(self.hass, runtime, chosen)
-        if problems:
+        # The previewed entities by registry id: an entity id renamed meanwhile is still them
+        registry = er.async_get(self.hass)
+        chosen = [
+            entity_id
+            for registry_id in self._previewed
+            if (entity_id := er.async_resolve_entity_id(registry, registry_id)) is not None
+        ]
+        check = await _check_export(self.hass, runtime, chosen)
+        if check.problems or check.catalog is None:
             # Something changed while the preview was open: show it on the export step
             return await self.async_step_export({CONF_EXPORT: chosen})
+        if _shown(check.catalog) != self._shown:
+            # Not what the preview showed (a rename, an area, the Hub's devices): show it again
+            self._chosen = chosen
+            self._set_preview(runtime, check, check.catalog, changed=True)
+            return await self.async_step_export_preview()
         # The export goes to the Hub without a reload of the entry
         self.automatic_reload = False
-        runtime.bridge.async_set_export(export)
-        return self.async_create_entry(data={**entry.options, CONF_EXPORT: export})
+        runtime.bridge.async_set_export(check.export)
+        return self.async_create_entry(data={**entry.options, CONF_EXPORT: check.export})
+
+    def _set_preview(
+        self,
+        runtime: HarmonyNgData,
+        check: ExportCheck,
+        catalog: Catalog,
+        *,
+        changed: bool = False,
+    ) -> None:
+        """Keep what the preview shows, to save it or to tell that it changed."""
+        self._previewed = check.export
+        self._shown = _shown(catalog)
+        text = _describe(runtime, catalog, check.hub_devices)
+        if changed:
+            text = f"The export changed while the preview was open: this is the new one.\n\n{text}"
+        self._preview = text
 
     async def async_step_state(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose, per Hub device with the state source `ha`, the entity that reports its state.
@@ -509,17 +540,31 @@ STATE_DOMAINS: Final = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ExportCheck:
+    """An export as the Hub would take it, checked before it is shown or saved."""
+
+    export: list[str]
+    """The chosen entities' registry ids."""
+    problems: list[str]
+    """What keeps the Hub from taking it; the export step shows them."""
+    catalog: Catalog | None = None
+    """The catalog as it would be sent; None when an entity has no registry id or is
+    this integration's."""
+    hub_devices: tuple[Device, ...] | None = None
+    """The Hub's devices, read for this check; None when they could not be read."""
+
+
 async def _check_export(
     hass: HomeAssistant, runtime: HarmonyNgData, entity_ids: list[str]
-) -> tuple[list[str], list[str], Catalog | None]:
-    """Return the registry ids, what keeps the Hub from taking them, and the catalog.
+) -> ExportCheck:
+    """Check the chosen entities against the Hub's devices as they are now.
 
-    The catalog is None when an entity has no registry id or is this integration's. The
-    catalog is built as it would be sent, so the checks are the Hub's own: an
-    entity without a stable id, the frame size, and names that equal a Hub device's.
-    What the catalog leaves out (12.2: 64 devices, 24 commands per grouped device, an
-    entity that is disabled or offers no command) does not stop the export: the
-    preview names it.
+    The catalog is built as it would be sent, against the devices the Hub holds now
+    (their names are taken, 12.2), so the checks are the Hub's own: an entity without a
+    stable id, this integration's entities, the frame size. What the catalog leaves out
+    (12.2: 64 devices, 24 commands per grouped device, an entity that is disabled or
+    offers no command) does not stop the export: the preview names it.
     """
     registry = er.async_get(hass)
     export: list[str] = []
@@ -533,28 +578,32 @@ async def _check_export(
         else:
             export.append(entry.id)
     if problems:
-        return export, problems, None
+        return ExportCheck(export, problems)
+    try:
+        hub_devices: tuple[Device, ...] | None = (
+            await runtime.coordinator.transport.fetch_inventory()
+        ).devices
+    except HarmonyNgError:
+        # Built against the devices last read; the preview says the Hub was not read
+        hub_devices = None
     bridge = runtime.bridge
     await bridge.async_instance()
-    catalog = bridge.build(export)
+    catalog = bridge.build(export, hub_devices)
     if catalog.size > MAX_FRAME:
         problems.append(
             f"the export takes {catalog.size} bytes, more than the {MAX_FRAME} the Hub takes"
         )
-    # 12.2: a name may not equal, without case, the name or id of another Hub device
-    hub_names: dict[str, str] = {}
-    for device in runtime.coordinator.data.inventory.devices:
-        hub_names[device.name.casefold()] = device.name
-        hub_names[device.id.casefold()] = device.id
-    problems.extend(
-        f"{device.name} is already a Hub device ({hub_names[device.name.casefold()]})"
-        for device in catalog.devices
-        if device.name.casefold() in hub_names
-    )
-    return export, problems, catalog
+    return ExportCheck(export, problems, catalog, hub_devices)
 
 
-async def _describe(runtime: HarmonyNgData, catalog: Catalog) -> str:
+def _shown(catalog: Catalog) -> tuple[Any, ...]:
+    """Return what the preview of `catalog` shows, to compare two catalogs by."""
+    return catalog.to_json(), catalog.left_out
+
+
+def _describe(
+    runtime: HarmonyNgData, catalog: Catalog, hub_devices: tuple[Device, ...] | None
+) -> str:
     """Return the preview of `catalog` against the devices the Hub holds now."""
     status = runtime.coordinator.data.ha_bridge if runtime.coordinator.data else None
     # 12.1: the Hub refuses another instance while it holds that instance's devices
@@ -565,11 +614,7 @@ async def _describe(runtime: HarmonyNgData, catalog: Catalog) -> str:
         and not runtime.bridge.stores_us(status.instance)
     ):
         return describe_export(catalog, None, other_instance=status.name or status.instance)
-    try:
-        inventory = await runtime.coordinator.transport.fetch_inventory()
-    except HarmonyNgError:
-        return describe_export(catalog, None)
-    return describe_export(catalog, inventory.devices)
+    return describe_export(catalog, hub_devices)
 
 
 def _activity_options(entry: ConfigEntry) -> list[SelectOptionDict]:

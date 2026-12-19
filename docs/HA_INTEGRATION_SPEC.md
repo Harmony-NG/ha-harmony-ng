@@ -680,12 +680,17 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   `area:<area id>:run`, for scenes, scripts and buttons, with one `action` command each keyed by the entity's
   registry id. A media player's sources become the options of one Input select: those of 1 to 31 bytes without `<`,
   `>` or control characters, distinct, the first 16.
-- **Names.** A name the user set on the entity is used alone; otherwise the device name follows Home Assistant's full
-  name (the device's name, then the entity's). Either is cleaned and cut to 63 bytes; two equal names get the area or
-  a number. The grouped device of an area is named "Actions" and the area's name ("Actions Living room"; "Actions"
-  without an area), and the labels of its commands follow the same rule as device names. Command names are derived
-  once and stored; a name the Hub kept (`keptNames`) is used from then on, so a rename changes device names and
-  labels only, at the next catalog.
+- **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
+  when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
+  one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned
+  and cut to 63 bytes. A name another device takes (an exported one, or a Hub device: its name or its id, and the
+  names of `HomeAssistant` devices the catalog does not list, which the Hub may keep, 12.3) gets the area, then a
+  number, so the Hub never refuses a catalog for a name the integration has read (12.2). The grouped device of an
+  area is named "Actions" and the area's name ("Actions Living room"; "Actions" without an area). Its command
+  labels follow the device name rule, except that two labels that would be equal take the full name. Command names
+  are derived once and stored; a name the Hub kept (`keptNames`) is used from then on, so a rename changes device
+  names and labels only, at the next catalog. `HomeAssistant` devices the Hub keeps as not exported take room among
+  the 64.
 - **Sending.** At every connect and after a registry change (gathered for 1 s). A changed catalog waits 5 s after
   the previous changed one; `429` is sent again after `retry_after`, `409` with `"reason": "applying"` after 2 s, and
   a catalog without an answer after 30 s, 5 s later, while the socket is up. `403`, `409` with `"reason":
@@ -700,16 +705,19 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   ... is not exported", "command ... is not exported", "Entity ... not found", "Entity ... is unavailable", or Home
   Assistant's own error.
 - **Options flow.** The step aborts without the capability, without a token, with authentication off or a non-admin
-  token. It refuses what the Hub would: no unique id, this integration's entities, a frame too large, names of Hub
-  devices. Otherwise a second step, `export_preview`, shows the catalog as it would be sent, before anything is:
+  token. It reads the Hub's devices (`GET /api/inventory`) and builds the catalog against them, then refuses what
+  the Hub would: no unique id, this integration's entities, a frame too large. Otherwise a second step,
+  `export_preview`, shows the catalog as it would be sent, before anything is:
   each Hub device with its area, kind, commands by label and whether it reports its state; the changes against the
   `HomeAssistant` devices the Hub holds now (new, renamed, back, commands gained and lost, devices leaving, with the
   12.3 rule for what leaves, since no API says what still uses a device); what the catalog leaves out, as warnings
   that do not stop the export; and what the remotes show (none lists Home Assistant devices yet). A menu offers
-  Save and Change the selection (back to the export step with the selection kept). Save checks again, saves
+  Save and Change the selection (back to the export step with the selection kept). Save checks the previewed
+  entities again (by registry id); a catalog that differs from the one shown is shown again first. It saves
   registry ids and does not reload the entry.
-- **Inventory.** Devices with `ha.key` are left out of the coordinator's inventory: they get no Home Assistant device
-  or entity. The preview reads them, with `ha.exported` and their keyed commands, from a fresh `GET /api/inventory`.
+- **Inventory.** Devices with `ha.key` are kept apart in the coordinator's inventory (`ha_devices`): they get no Home
+  Assistant device or entity. The bridge reads them, with every other Hub device, for the names they take and the
+  room they hold; the preview compares against them, with `ha.exported` and their keyed commands.
 - **Tests.** `tests/bridge_hub.py` is a fake Hub with the Hub side of section 12 (capability, admin auth, the one
   instance rule, every catalog rule and refusal, `ha_command` out, the result in, the status); `test_bridge_hub.py`
   pins it to the section's example frames. `test_bridge.py` runs the real transport against it.

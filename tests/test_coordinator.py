@@ -182,6 +182,8 @@ async def test_events_before_setup_are_ignored(
     fake_transport.push(load_frames("ws_button")[0])
     fake_transport.drop()
     assert coordinator.data is None
+    # Nothing read yet: no Hub device takes a name
+    assert coordinator.hub_devices() == ()
 
 
 async def test_update_without_setup(hass: HomeAssistant, fake_transport: FakeTransport) -> None:

@@ -86,7 +86,7 @@
           "export": "Entities"
         },
         "data_description": {
-          "export": "At most 64 Hub devices, and 24 scenes, scripts and buttons per area. A name may not be one the Hub already uses. A name set on the entity in Home Assistant is used alone; otherwise the device's name comes first."
+          "export": "At most 64 Hub devices, and 24 scenes, scripts and buttons per area. The entity's own name in Home Assistant is used alone; otherwise the device's name comes first. A name the Hub already uses gets the area, then a number."
         }
       },
       "export_preview": {

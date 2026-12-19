@@ -224,6 +224,8 @@
             'type': 'Streaming Media Player',
           }),
         ]),
+        'ha_devices': list([
+        ]),
       }),
       'last_activity_id': None,
       'last_button': None,

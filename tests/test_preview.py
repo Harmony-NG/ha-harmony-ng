@@ -141,7 +141,7 @@ def test_changes_against_the_hub() -> None:
 
 def test_no_change() -> None:
     text = describe_export(catalog(device("a", "Fan", "Toggle")), [held("a", "Fan", "toggle")])
-    assert "**Changes on the Hub**\n\nNone: the Hub already holds this export." in text
+    assert "**Changes on the Hub**\n\nNo device or command is added, renamed or taken out." in text
     assert LEAVING not in text
 
 

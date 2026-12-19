@@ -37,6 +37,7 @@ from .pyharmonyng import (
     BtStatusEvent,
     ButtonEvent,
     ConfigChangedEvent,
+    Device,
     DeviceState,
     DeviceStateEvent,
     HaBridgeEvent,
@@ -233,6 +234,13 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             raise ValueError("the config entry has no unique id")
         return unique_id
 
+    def hub_devices(self) -> tuple[Device, ...]:
+        """Return every device of the Hub as last read, `HomeAssistant` devices included."""
+        state = self.data or self._state
+        if state is None:
+            return ()
+        return state.inventory.devices + state.inventory.ha_devices
+
     async def _async_setup(self) -> None:
         """Connect and keep the first snapshot; activities and inventory follow."""
         try:
@@ -284,8 +292,12 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         except HarmonyNgError as err:
             raise UpdateFailed(f"cannot read the Hub's configuration: {err}") from err
         # Devices this integration exported (API.md 12.3) are Home Assistant's own
-        # entities: they get no device or entity here, so nothing loops back
-        inventory = Inventory(tuple(d for d in fetched.devices if d.ha_key is None))
+        # entities: they get no device or entity here, so nothing loops back. The bridge
+        # reads them apart, for the names and the room on the Hub they hold
+        inventory = Inventory(
+            tuple(d for d in fetched.devices if d.ha_key is None),
+            ha_devices=tuple(d for d in fetched.devices if d.ha_key is not None),
+        )
         self._state = replace(
             base, activities=activities, inventory=inventory, received_at=dt_util.utcnow()
         )

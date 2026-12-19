@@ -18,6 +18,7 @@ from custom_components.harmony_ng.export import (
     grouped_key,
     reliable,
 )
+from custom_components.harmony_ng.pyharmonyng import Device
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.media_player import MediaPlayerEntityFeature
@@ -79,6 +80,7 @@ def build(hass: HomeAssistant, *entries: er.RegistryEntry, **kwargs: Any):
         export=[entry.id for entry in entries],
         names=kwargs.get("names", {}),
         profiles=kwargs.get("profiles", {}),
+        hub_devices=kwargs.get("hub_devices", ()),
     )
 
 
@@ -424,6 +426,79 @@ async def test_grouped_labels_follow_the_name_rule(hass: HomeAssistant) -> None:
     command = device.command(doorbell.id)
     assert command is not None
     assert (command.name, command.label) == ("Doorbell Ring", "Bell")
+
+
+def hub_device(
+    device_id: str, name: str, key: str | None = None, *, exported: bool = True
+) -> Device:
+    """A device of the Hub; with `key`, a `HomeAssistant` device (12.3)."""
+    return Device(
+        id=device_id,
+        name=name,
+        type="HomeAssistant" if key else "IR",
+        manufacturer="",
+        model="",
+        control_port=0,
+        commands=(),
+        ha_key=key,
+        ha_exported=key is not None and exported,
+    )
+
+
+async def test_hub_names_are_taken(hass: HomeAssistant) -> None:
+    """12.2: a name may not be another Hub device's name or id; the area, then a number."""
+    living = ar.async_get(hass).async_create("Living room")
+    soundbar = add(hass, "switch.soundbar", name="SOUNDBAR", area_id=living.id)
+    gate = add(hass, "switch.gate", name="Gate")
+    lamp = add(hass, "switch.lamp", name="Old name")
+    number = add(hass, "switch.number", name="70321499")
+    hub = [
+        hub_device("70321457", "Soundbar"),
+        # Leaving the export, maybe kept on the Hub (12.3): its name stays taken
+        hub_device("70321480", "gate", "0" * 32),
+        # The lamp's own device: its name is free for it
+        hub_device("70321481", "Old name", lamp.id),
+        hub_device("70321499", "Something", "1" * 32),
+    ]
+    catalog = build(hass, soundbar, gate, lamp, number, hub_devices=hub)
+    names = {d.key: d.name for d in catalog.devices}
+    assert names == {
+        soundbar.id: "SOUNDBAR (Living room)",
+        gate.id: "Gate 2",
+        lamp.id: "Old name",
+        number.id: "70321499 2",
+    }
+    # Grouped devices too
+    scene = add(hass, "scene.movie", name="Movie")
+    (device,) = build(hass, scene, hub_devices=[hub_device("7", "Actions")]).devices
+    assert device.name == "Actions 2"
+
+
+async def test_kept_devices_take_room(hass: HomeAssistant) -> None:
+    """12.3: the 64 count the Home Assistant devices the Hub keeps as not exported."""
+    switches = [add(hass, f"switch.s{n:02}", name=f"Switch {n:02}") for n in range(63)]
+    kept = [hub_device(str(n), f"Kept {n}", f"{n:032x}", exported=False) for n in range(3)]
+    # One the catalog lists again is not kept: it is the entry's device
+    kept.append(hub_device("9", "Switch 00", switches[0].id, exported=False))
+    catalog = build(hass, *switches, hub_devices=kept)
+    assert len(catalog.devices) == 61
+    assert [(o.entity, o.reason) for o in catalog.left_out] == [
+        (f"Switch {n}", "more than 64 devices with the 3 the Hub keeps as not exported")
+        for n in (61, 62)
+    ]
+
+
+async def test_grouped_labels_that_would_repeat(hass: HomeAssistant) -> None:
+    """Two buttons named alike keep their devices' names in their labels."""
+    nas = on_device(hass, "button.nas_restart", "NAS", "Restart", name="Restart")
+    router = on_device(hass, "button.router_restart", "Router", "Restart", name="restart")
+    other = on_device(hass, "button.doorbell", "Door", "Ring", name="Chime")
+    (device,) = build(hass, nas, router, other).devices
+    assert {(c.key, c.name, c.label) for c in device.commands} == {
+        (nas.id, "NAS Restart", "NAS Restart"),
+        (router.id, "Router restart", "Router restart"),
+        (other.id, "Chime", "Chime"),
+    }
 
 
 def test_clean_text_and_keys() -> None:

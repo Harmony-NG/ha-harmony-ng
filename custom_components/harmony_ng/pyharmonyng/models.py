@@ -523,6 +523,9 @@ class Inventory:
     """Every configured device."""
 
     devices: tuple[Device, ...]
+    ha_devices: tuple[Device, ...] = ()
+    """`HomeAssistant` devices (API.md 12.3) kept apart from `devices` by whoever builds it:
+    `from_json` keeps every device in `devices`."""
 
     @classmethod
     def from_json(cls, data: JsonDict) -> Self:
