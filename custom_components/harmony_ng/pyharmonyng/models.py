@@ -719,7 +719,9 @@ class BtStatus:
 class RemoteButton:
     """A `button` event: a key on an RF remote, or a command the Hub sent to an MQTT-type device.
 
-    `slot` is the RF remote's slot, 0 when the event names none.
+    `slot` is the RF remote's slot, 0 when the event names none. `action` is `press`,
+    `release`, or `tap`: one event for a whole press of a key the Hub had to tell apart from its
+    long or double press (with `press_type`), or of a remote slot's key a client tapped.
     """
 
     slot: int
@@ -728,6 +730,9 @@ class RemoteButton:
     device_id: str | None
     command: str | None
     source: str
+    press_type: str | None = None
+    """`pressType`: `short`, `long` or `double`, for a key of an RF remote that has a long or double
+    press; absent otherwise."""
 
     @classmethod
     def from_json(cls, data: JsonDict) -> Self:
@@ -741,6 +746,7 @@ class RemoteButton:
             device_id=_opt_str(data, "deviceId", "device_id"),
             command=_opt_str(data, "command"),
             source=_str(data, "source"),
+            press_type=_opt_str(data, "pressType"),
         )
 
 

@@ -243,6 +243,11 @@ def test_remote_button() -> None:
     # Without a slot the event is no RF remote's key: slot 0, never slot 1
     minimal = RemoteButton.from_json({"command": "Menu"})
     assert minimal == RemoteButton(0, "Menu", "press", None, "Menu", "")
+    # As key_channel_handle() writes a key with a long press, once told apart from it
+    tap = RemoteButton.from_json(
+        {"slot": 1, "button": "Home", "action": "tap", "source": "remote_rf", "pressType": "short"}
+    )
+    assert tap == RemoteButton(1, "Home", "tap", None, None, "remote_rf", "short")
 
 
 @pytest.mark.parametrize(
