@@ -1,4 +1,4 @@
-# Harmony NG
+# Harmony-NG
 
 <!-- BEGIN SHARED:repo-sync:badges -->
 <!-- Synced by repo-sync on 2026-11-06 -->
@@ -12,7 +12,7 @@
 <!-- END SHARED:repo-sync:badges -->
 
 Home Assistant integration for a Logitech Harmony Hub running the open-source
-[harmony-ng](https://github.com/iranl/harmony-ng) firmware. The Hub pushes every change over a
+[harmony-ng](https://github.com/Harmony-NG/harmony-ng) firmware. The Hub pushes every change over a
 WebSocket, so activities, remotes and Bluetooth hosts update in Home Assistant the moment they
 change, without polling. The integration replaces the core Harmony integration for these Hubs, which
 no longer speak the Logitech protocol.
@@ -116,7 +116,7 @@ its address.
 
 The integration talks to the Hub directly, over its REST API and its WebSocket. Releases up to
 0.1.12 could also go through MQTT; that transport was removed in 0.1.13, as decided in
-[Harmony-NG discussion 351](https://github.com/iranl/harmony-ng/discussions/351): one path to
+[Harmony-NG discussion 351](https://github.com/Harmony-NG/harmony-ng/discussions/351): one path to
 build and test, and the Home Assistant bridge (Harmony-NG 4.0.1) needs the WebSocket anyway. An
 entry set up on MQTT moves to the API on the next start, with the same entities, using the Hub
 address stored when it was added (kept current by discovery). If that address no longer reaches
@@ -130,7 +130,7 @@ The options step **Export to Harmony-NG** turns Home Assistant entities into Hub
 remote key, a screen button or an activity can switch a light, close a blind or run a scene. It
 follows section 12 of the Harmony-NG API: the Hub sends each command back to Home Assistant,
 which runs it as a service call. The Harmony-NG guide covers the Hub's side:
-[Home Assistant devices on the Hub](https://github.com/iranl/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge).
+[Home Assistant devices on the Hub](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge).
 
 - A light, switch, input boolean, fan, cover or media player becomes one Hub device, with the
   commands it supports: power on, off and toggle, steps such as Brightness + or Volume +, a
@@ -157,7 +157,7 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
   protocol), or through its MQTT unless it logs in to the broker with a user name and password:
   they would reach Home Assistant without a user.
 - Nothing changes while nothing is exported: no catalog, no request, no new entity. Exported
-  entities get no Harmony NG device or entity in Home Assistant.
+  entities get no Harmony-NG device or entity in Home Assistant.
 
 ### Reporting device state to the Hub
 
@@ -165,7 +165,7 @@ On Harmony-NG 4.0.0 or newer (the `device_state_reports` capability), Home Assis
 Hub whether its devices are on, which input they are on, and for media players the volume, mute,
 playing state and app. The Hub shows it, and its activity engine will use power and input to skip
 steps that are already done. The Harmony-NG guide covers the Hub's side:
-[Device state from Home Assistant](https://github.com/iranl/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant).
+[Device state from Home Assistant](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant).
 
 - Exported entities report their own state: the export marks each of them as reported.
 - A plain Hub device, such as an infrared TV, takes its state from an entity you choose in the
