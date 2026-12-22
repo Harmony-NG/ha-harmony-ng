@@ -142,8 +142,8 @@ status, remote button. The orchestrator, the state watcher and the button handle
 the WebSocket broadcaster, the MQTT publisher and the legacy shim. Full functionality on every layer then holds by
 construction. Line counts are estimates excluding tests, which add about a third. Reference points from the tree:
 state_watch.c is 236 lines for three pushed types, the #74 WebSocket hardening is 97, the #81 wake endpoint is 70 with
-tests, the MQTT discovery code is 440. Every item is specified in HA_INTEGRATION_FIRMWARE_SPEC.md in the firmware
-repository's docs folder, one pull request per milestone on the fork.
+tests, the MQTT discovery code is 440. Every item is specified in docs/HA_INTEGRATION_FIRMWARE_SPEC.md in the
+ha-harmony-ng repository, one pull request per milestone on the fork.
 
 <!-- pyml disable md013 -->
 
