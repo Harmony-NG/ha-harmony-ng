@@ -38,7 +38,7 @@ dev = [
     "pytest-cov",
     "pytest-homeassistant[bluetooth]==2026.12.3",
     "pytest-timeout",
-    "infrared-protocols==10.5.0",
+    "infrared-protocols==10.9.0",
 ]
 
 [dependency-groups]
@@ -59,7 +59,7 @@ pytest = [
 ]
 dev = [
     "homeassistant>=2026.11.0",
-    "infrared-protocols==10.5.0",
+    "infrared-protocols==10.9.0",
     { include-group = "lint" },
     { include-group = "pytest" },
 ]
