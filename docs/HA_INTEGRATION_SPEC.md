@@ -1,6 +1,6 @@
 # Implementation specification for the Harmony-NG integration and pyharmonyng
 
-Version 1.3, 2026-12-06 (1.2: 2026-12-03, 1.1: 2026-11-09, 1.0: 2026-11-06). Companion to
+Version 1.4, 2026-12-22 (1.3: 2026-12-06, 1.2: 2026-12-03, 1.1: 2026-11-09, 1.0: 2026-11-06). Companion to
 `docs/HA_INTEGRATION_ARCHITECTURE.md` (the design and its reasoning) and to `docs/HA_INTEGRATION_FIRMWARE_SPEC.md`
 (what the firmware provides). This document pins what the integration and its library implement, entity by entity
 and call by call, so that the two integration and the firmware side know which flag unlocks what.
@@ -13,6 +13,10 @@ WebSocket) is the only one. Section 7.1 records why the MQTT transport was remov
 
 Version 1.3 adds section 7.2: the integration side of the Home Assistant bridge (Harmony-NG `docs/API.md` section 12,
 roadmap 4.5 step 1), built against a fake Hub before any firmware has it.
+
+Version 1.4 records integration release 1.0.0 (2026-12-19): the power switch and input select per configured device
+(7.3), device state reports to the Hub (7.4), the export preview and the names exported devices take (7.2), and the
+remote Button entities' `tap` event (2.3).
 
 ## 0. Scope and delivery
 
