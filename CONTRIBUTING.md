@@ -1,4 +1,4 @@
-# Contributing to Harmony NG
+# Contributing to Harmony-NG
 
 Thanks for wanting to contribute. This document covers the development environment and the
 pull request flow. For anything beyond a small fix, open an issue first so we can agree on the

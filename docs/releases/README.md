@@ -1,6 +1,6 @@
 # Release Workflow
 
-This document describes the release workflow for the Harmony NG integration.
+This document describes the release workflow for the Harmony-NG integration.
 
 ## Version Locations
 

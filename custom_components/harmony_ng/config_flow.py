@@ -1,4 +1,4 @@
-"""Config flow for Harmony NG: discovery, manual setup, auth, reauth, reconfigure, options."""
+"""Config flow for Harmony-NG: discovery, manual setup, auth, reauth, reconfigure, options."""
 
 from __future__ import annotations
 

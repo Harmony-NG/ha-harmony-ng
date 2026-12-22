@@ -1,4 +1,4 @@
-# Implementation specification for the Harmony NG integration and pyharmonyng
+# Implementation specification for the Harmony-NG integration and pyharmonyng
 
 Version 1.3, 2026-12-06 (1.2: 2026-12-03, 1.1: 2026-11-09, 1.0: 2026-11-06). Companion to
 `docs/HA_INTEGRATION_ARCHITECTURE.md` (the design and its reasoning) and to `docs/HA_INTEGRATION_FIRMWARE_SPEC.md`

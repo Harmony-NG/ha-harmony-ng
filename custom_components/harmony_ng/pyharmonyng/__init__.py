@@ -1,4 +1,4 @@
-"""pyharmonyng: asyncio client for the Harmony NG Hub's REST and WebSocket API.
+"""pyharmonyng: asyncio client for the Harmony-NG Hub's REST and WebSocket API.
 
 Vendored inside the Home Assistant integration until it moves to its own
 repository and to PyPI. Nothing here imports Home Assistant.

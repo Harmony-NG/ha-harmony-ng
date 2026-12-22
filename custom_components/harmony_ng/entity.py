@@ -1,4 +1,4 @@
-"""Base entity for Harmony NG."""
+"""Base entity for Harmony-NG."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class HarmonyNgEntity(CoordinatorEntity[HarmonyNgCoordinator]):
-    """Base class for every Harmony NG entity.
+    """Base class for every Harmony-NG entity.
 
     An entity belongs to the Hub, or to the remote in an RF slot. Unique ids are the
     owner's identifier plus the entity key and never carry the transport, host or

@@ -1,8 +1,8 @@
 <!-- Mirror of the design document kept as a Claude Doc. Update both together. -->
 
-# Harmony NG Integration Architecture
+# Harmony-NG Integration Architecture
 
-Design document for the Harmony NG custom integration. Last updated 2026-12-19.
+Design document for the Harmony-NG custom integration. Last updated 2026-12-19.
 
 Written 2026-11-06. The section "As built" records where the implementation differs from the design.
 
@@ -61,7 +61,7 @@ flowchart TB
     broker["MQTT broker<br/>the user's"]
     others["Other MQTT consumers<br/>Node-RED, openHAB,<br/>HA MQTT discovery"]
     subgraph ha["Home Assistant"]
-        subgraph ours["Harmony NG integration"]
+        subgraph ours["Harmony-NG integration"]
             api["API transport<br/>REST + WebSocket"]
             coord["Coordinator, entities, services"]
             api --> coord

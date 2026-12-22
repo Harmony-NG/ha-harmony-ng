@@ -1,4 +1,4 @@
-# Claude Code Development Guidelines for Harmony NG Integration
+# Claude Code Development Guidelines for Harmony-NG Integration
 
 ## Critical Initial Steps
 
@@ -43,9 +43,9 @@ mentions to survive a template-side change to plain `pre-commit`).
 
 ## Project Overview
 
-### What is Harmony NG?
+### What is Harmony-NG?
 
-A Home Assistant custom integration for Harmony NG.
+A Home Assistant custom integration for Harmony-NG.
 
 ### Integration Type
 

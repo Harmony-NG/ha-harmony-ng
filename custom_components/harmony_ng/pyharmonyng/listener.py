@@ -1,4 +1,4 @@
-"""WebSocket listener for the Harmony NG Hub.
+"""WebSocket listener for the Harmony-NG Hub.
 
 The listener owns the socket, the snapshot handshake, the reconnect policy and the
 request and acknowledgement matching. Whoever uses it only reacts to callbacks.

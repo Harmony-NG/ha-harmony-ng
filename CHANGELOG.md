@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The integration is named Harmony-NG, as the project is, in HACS, on Home Assistant's
+  integrations page and in the setup and options dialogs. The `harmony_ng` domain, entity ids
+  and existing config entries stay as they are.
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixed

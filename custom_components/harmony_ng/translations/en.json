@@ -3,7 +3,7 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Connect to a Harmony NG Hub",
+        "title": "Connect to a Harmony-NG Hub",
         "description": "Enter the address of a Hub running harmony-ng. The Hub is normally found automatically; use this when it is on another network.",
         "data": {
           "host": "Host",
@@ -15,7 +15,7 @@
         }
       },
       "confirm": {
-        "title": "Harmony NG Hub found",
+        "title": "Harmony-NG Hub found",
         "description": "Add {name} at {host}?"
       },
       "auth": {
@@ -61,7 +61,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Harmony NG options",
+        "title": "Harmony-NG options",
         "menu_options": {
           "settings": "Remote settings",
           "export": "Export to Harmony-NG",
@@ -69,7 +69,7 @@
         }
       },
       "settings": {
-        "title": "Harmony NG options",
+        "title": "Harmony-NG options",
         "data": {
           "default_activity": "Default activity",
           "delay_secs": "Delay between commands"
@@ -435,7 +435,7 @@
       "message": "A device is required to send a command."
     },
     "target_not_found": {
-      "message": "Device {device_id} does not belong to a Harmony NG Hub."
+      "message": "Device {device_id} does not belong to a Harmony-NG Hub."
     },
     "entry_not_loaded": {
       "message": "The Hub {name} is not loaded."

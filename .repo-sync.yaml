@@ -13,7 +13,7 @@ vars:
   # ── Identity ──
   github_owner: Harmony-NG          # GitHub owner of this repo (moved from alexdelprete 2026-12-17)
   repo_name: ha-harmony-ng
-  integration_name: Harmony NG
+  integration_name: Harmony-NG
   component_dir: harmony_ng
   domain: harmony_ng
   default_branch: main

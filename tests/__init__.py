@@ -1,1 +1,1 @@
-"""Tests for Harmony NG."""
+"""Tests for Harmony-NG."""

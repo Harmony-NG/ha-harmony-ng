@@ -1,5 +1,5 @@
 {
-    "name": "Harmony NG",
+    "name": "Harmony-NG",
     "build": {
         "dockerfile": "Dockerfile.dev",
         "context": "."

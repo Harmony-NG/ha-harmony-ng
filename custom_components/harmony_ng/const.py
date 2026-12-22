@@ -1,4 +1,4 @@
-"""Constants for the Harmony NG integration."""
+"""Constants for the Harmony-NG integration."""
 
 from __future__ import annotations
 

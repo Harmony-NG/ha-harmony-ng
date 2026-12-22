@@ -1,4 +1,4 @@
-"""Fixtures for the Harmony NG integration tests.
+"""Fixtures for the Harmony-NG integration tests.
 
 The integration is exercised against a fake transport that replays the recorded
 fixtures, so no socket is opened. The `hass` fixture and the test helpers come from

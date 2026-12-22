@@ -1,4 +1,4 @@
-"""REST client for the Harmony NG Hub."""
+"""REST client for the Harmony-NG Hub."""
 
 from __future__ import annotations
 
