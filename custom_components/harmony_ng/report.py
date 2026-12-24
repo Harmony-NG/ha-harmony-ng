@@ -16,22 +16,38 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import cache
 import logging
+from math import dist
 import re
 import time
 from typing import Any, Final
 
+from homeassistant.components.light import (
+    ATTR_COLOR_MODE,
+    ATTR_COLOR_TEMP_KELVIN,
+    ATTR_HS_COLOR,
+    ATTR_MAX_COLOR_TEMP_KELVIN,
+    ATTR_MIN_COLOR_TEMP_KELVIN,
+    ATTR_SUPPORTED_COLOR_MODES,
+    ColorMode,
+    color_supported,
+    color_temp_supported,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.util.color import color_hs_to_RGB, color_temperature_to_hs
 
 from .bridge import HaBridge
 from .const import CONF_STATE_ENTITIES, DOMAIN, ISSUE_STATE_REPORTS_REFUSED
 from .coordinator import HarmonyNgCoordinator
+from .export import MIXED_WHITE, kelvin_range
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
+    CAP_HA_LIGHT_COLOR,
     MAX_ADMIN_FRAME,
     HarmonyNgError,
     HarmonyNgProtocolError,
@@ -51,6 +67,14 @@ RETRY: Final = 5.0
 """Seconds before sending again a report that got no answer while the socket stayed up."""
 MAX_FRAME: Final = 4095
 """A WebSocket frame on a connection without an admin token while authentication is on."""
+MIXED_WHITE_STEP: Final = 10
+MIXED_WHITE_DISTANCE: Final = 10
+"""How far, in RGB, a colour may be from a mixed white and still be told as that white: one Home
+Assistant mixed comes back within 2, and the nearest hue at full saturation is 14 away."""
+PALE_SATURATION: Final = 50
+PALE_WHITE_DISTANCE: Final = 25
+"""The same for a pale colour, up to this saturation: a white from another app or a colour wheel
+is seldom exactly one Home Assistant mixes (WLED's warm white is 18 away)."""
 MAX_INPUT: Final = 63
 MAX_APP: Final = 32
 
@@ -89,8 +113,69 @@ def _fraction(value: Any, scale: float) -> float | None:
     return round(result, 3) if 0 <= result <= 1 else None
 
 
+@cache
+def _mixed_whites() -> tuple[tuple[int, tuple[int, int, int]], ...]:
+    """Return the colours Home Assistant mixes for the whites of `MIXED_WHITE`, by kelvin."""
+    warmest, coldest = MIXED_WHITE
+    return tuple(
+        (kelvin, color_hs_to_RGB(*color_temperature_to_hs(kelvin)))
+        for kelvin in range(warmest, coldest + 1, MIXED_WHITE_STEP)
+    )
+
+
+def _mixed_white(hue: float, saturation: float) -> int | None:
+    """Return the kelvin of the white this colour is, None when it is no white."""
+    rgb = color_hs_to_RGB(hue, saturation)
+    kelvin, white = min(_mixed_whites(), key=lambda mixed: dist(mixed[1], rgb))
+    limit = PALE_WHITE_DISTANCE if saturation <= PALE_SATURATION else MIXED_WHITE_DISTANCE
+    return kelvin if dist(white, rgb) <= limit else None
+
+
+def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a light's white or its colour, whichever its colour mode names (13.4).
+
+    Home Assistant may give an `hs_color` for a white too, so the mode decides. A light with
+    only colours has no mode for the white mixed from them: there the colour tells. A colour
+    without saturation is a white with no hue, and no value on a light with its own white.
+    """
+    mode = attributes.get(ATTR_COLOR_MODE)
+    if mode == ColorMode.COLOR_TEMP:
+        kelvin = attributes.get(ATTR_COLOR_TEMP_KELVIN)
+        ends = kelvin_range(
+            (
+                attributes.get(ATTR_MIN_COLOR_TEMP_KELVIN),
+                attributes.get(ATTR_MAX_COLOR_TEMP_KELVIN),
+            )
+        )
+        if ends is None or isinstance(kelvin, bool) or not isinstance(kelvin, int | float):
+            return {}
+        warmest, coldest = ends
+        # Lights work in mireds: one at the end of its range may tell a few kelvin past it
+        kelvin = min(max(kelvin, warmest), coldest)
+        return {"color_temp": _fraction(kelvin - warmest, coldest - warmest)}
+    if isinstance(mode, str) and color_supported({mode}):
+        color = attributes.get(ATTR_HS_COLOR)
+        if not isinstance(color, list | tuple) or len(color) != 2:
+            return {}
+        hue, saturation = _fraction(color[0], 360), _fraction(color[1], 100)
+        if hue is None or saturation is None:
+            return {}
+        if not color_temp_supported(attributes.get(ATTR_SUPPORTED_COLOR_MODES)):
+            white = _mixed_white(*color)
+            if white is not None:
+                warmest, coldest = MIXED_WHITE
+                return {"color_temp": _fraction(white - warmest, coldest - warmest)}
+        if saturation:
+            return {"hue": hue}
+    return {}
+
+
 def state_entry(
-    device_id: str, state: State | None, *, inputs: tuple[str, ...] | None = None
+    device_id: str,
+    state: State | None,
+    *,
+    inputs: tuple[str, ...] | None = None,
+    light_color: bool = False,
 ) -> dict[str, Any]:
     """Return a device's report entry from its entity's state (13.4).
 
@@ -100,6 +185,7 @@ def state_entry(
         inputs: the names the Hub takes as `input`: the options of an exported device's
             Input select (12.2); None for a plain device, whose input names the Hub does
             not know (13.4, `input`).
+        light_color: the Hub takes a light's white and colour (`ha_light_color`).
     """
     if state is None or state.state == STATE_UNAVAILABLE:
         # Rule 2: an unavailable device has power unknown
@@ -127,6 +213,8 @@ def state_entry(
         )
     elif state.domain == "light":
         fields["level"] = _fraction(attributes.get("brightness"), 255)
+        if light_color:
+            fields.update(_light_color(attributes))
     elif state.domain == "fan":
         fields["level"] = _fraction(attributes.get("percentage"), 100)
     elif state.domain == "cover":
@@ -252,6 +340,15 @@ class StateReporter:
             sources.setdefault(hub_id, Source(entity.entity_id))
         return sources
 
+    def _entry(self, hub_id: str, source: Source, state: State | None) -> dict[str, Any]:
+        """Return a device's entry with the fields this Hub takes."""
+        return state_entry(
+            hub_id,
+            state,
+            inputs=source.inputs,
+            light_color=CAP_HA_LIGHT_COLOR in self.coordinator.transport.capabilities,
+        )
+
     def _wanted(self) -> bool:
         # With no source left the reporter sends one last report, with no device, then
         # nothing more (13.4 rules 1 and 4)
@@ -317,7 +414,7 @@ class StateReporter:
         for hub_id, source in self.sources().items():
             if source.entity_id != entity_id:
                 continue
-            entry = state_entry(hub_id, event.data["new_state"], inputs=source.inputs)
+            entry = self._entry(hub_id, source, event.data["new_state"])
             if self._last_entries.get(hub_id) != entry:
                 self._schedule(COALESCE)
                 return
@@ -419,7 +516,7 @@ class StateReporter:
                 return
         sources = self.sources()
         states = [
-            state_entry(hub_id, self.hass.states.get(source.entity_id), inputs=source.inputs)
+            self._entry(hub_id, source, self.hass.states.get(source.entity_id))
             for hub_id, source in sorted(sources.items())
         ]
         self.seq += 1

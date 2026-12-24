@@ -16,6 +16,7 @@ from custom_components.harmony_ng.export import (
     build_catalog,
     clean_text,
     grouped_key,
+    kelvin_range,
     reliable,
 )
 from custom_components.harmony_ng.pyharmonyng import Device
@@ -80,6 +81,7 @@ def build(hass: HomeAssistant, *entries: er.RegistryEntry, **kwargs: Any):
         export=[entry.id for entry in entries],
         names=kwargs.get("names", {}),
         profiles=kwargs.get("profiles", {}),
+        light_color=kwargs.get("light_color", False),
         hub_devices=kwargs.get("hub_devices", ()),
     )
 
@@ -114,6 +116,145 @@ async def test_a_light_as_the_section_shows_it(hass: HomeAssistant) -> None:
     assert list(sent) == ["toggle", "on", "off", "bright_up", "bright_down", "brightness"]
     # Every command names its class, so the Hub never guesses it from the name
     assert {command["class"] for command in device["commands"]} >= {"power_toggle", "step"}
+
+
+def light_modes(*modes: str, ends: tuple[Any, Any] = (2202, 6535)) -> dict[str, Any]:
+    """Return a light's capabilities as the registry keeps them."""
+    capabilities: dict[str, Any] = {"supported_color_modes": list(modes)}
+    if "color_temp" in modes:
+        capabilities["min_color_temp_kelvin"], capabilities["max_color_temp_kelvin"] = ends
+    return capabilities
+
+
+@pytest.mark.parametrize(
+    ("modes", "keys"),
+    [
+        (("onoff",), []),
+        (("brightness",), []),
+        (("white",), []),
+        (("color_temp",), ["color_temp"]),
+        (("hs",), ["color_temp", "hue"]),
+        (("xy",), ["color_temp", "hue"]),
+        (("rgb",), ["color_temp", "hue"]),
+        (("rgbw",), ["color_temp", "hue"]),
+        (("rgbww",), ["color_temp", "hue"]),
+        (("color_temp", "xy"), ["color_temp", "hue"]),
+    ],
+)
+async def test_a_lights_white_and_colour(
+    hass: HomeAssistant, modes: tuple[str, ...], keys: list[str]
+) -> None:
+    """12.2: White and Color for the modes that have them, only on a Hub that takes them."""
+    light = add(hass, "light.desk", capabilities=light_modes(*modes))
+    (new,) = build(hass, light, light_color=True).devices
+    (old,) = build(hass, light).devices
+    assert [c.key for c in new.commands if c.key in ("color_temp", "hue")] == keys
+    assert [c for c in new.commands if c.key not in ("color_temp", "hue")] == list(old.commands)
+    sent = {c["key"]: c for c in new.to_json()["commands"]}
+    if "color_temp" in keys:
+        assert sent["color_temp"] == {
+            "key": "color_temp",
+            "name": "ColorTemperature",
+            "label": "White",
+            "kind": "slider",
+            "class": "action",
+            "stateField": "color_temp",
+            # Its own range; a white mixed from the colours has the integration's
+            "range": [2202, 6535] if "color_temp" in modes else [2000, 6500],
+        }
+    if "hue" in keys:
+        assert sent["hue"] == {
+            "key": "hue",
+            "name": "Hue",
+            "label": "Color",
+            "kind": "slider",
+            "class": "action",
+            "stateField": "hue",
+        }
+
+
+async def test_white_and_colour_service_data(hass: HomeAssistant) -> None:
+    """12.2: linear in kelvin from the warmest; 0 to 360 degrees at full saturation."""
+    light = add(hass, "light.desk", capabilities=light_modes("color_temp", "hs", ends=(2000, 6500)))
+    (device,) = build(hass, light, light_color=True).devices
+    white, hue = device.command("color_temp"), device.command("hue")
+    assert white is not None and hue is not None
+    for value, kelvin in ((0, 2000), (0.155, 2698), (0.5, 4250), (1, 6500)):
+        assert white.service_data(value, None) == {
+            "entity_id": "light.desk",
+            "color_temp_kelvin": kelvin,
+        }
+    for value, degrees in ((0, 0), (0.333, 119.9), (0.76, 273.6), (1, 360)):
+        assert hue.service_data(value, None) == {
+            "entity_id": "light.desk",
+            "hs_color": [degrees, 100],
+        }
+    for command in (white, hue):
+        for bad in (1.01, -0.1, True, "0.5", None):
+            with pytest.raises(CommandError, match="value out of range"):
+                command.service_data(bad, None)
+
+
+async def test_a_lights_profile(hass: HomeAssistant) -> None:
+    """Kept while the light is not there; one stored before white and colour offers neither."""
+    light = add(hass, "light.desk", capabilities=light_modes("color_temp", "xy"))
+    first = build(hass, light, light_color=True)
+    stored = first.profiles[light.id]
+    assert stored == Profile(brightness=True, white=(2202, 6535), color=True)
+    assert Profile.from_json(stored.to_json()) == stored
+    entry = er.async_get(hass).async_update_entity(light.entity_id, capabilities=None)
+    hass.states.async_set(light.entity_id, "unavailable")
+    again = build(hass, entry, light_color=True, profiles={light.id: stored})
+    assert again.to_json() == first.to_json()
+    before = Profile.from_json({"features": 0, "brightness": True, "sources": []})
+    assert before == Profile(brightness=True)
+    (device,) = build(hass, entry, light_color=True, profiles={light.id: before}).devices
+    assert [c.key for c in device.commands][-1] == "brightness"
+
+
+async def test_a_mixed_whites_profile(hass: HomeAssistant) -> None:
+    """A light with only colours, stored before it had a white, gets it when it is there."""
+    light = add(hass, "light.strip", capabilities=light_modes("rgb"))
+    before = Profile.from_json({"brightness": True, "white": None, "color": True})
+    catalog = build(hass, light, light_color=True, profiles={light.id: before})
+    stored = catalog.profiles[light.id]
+    assert stored == Profile(brightness=True, white=(2000, 6500), color=True)
+    assert Profile.from_json(stored.to_json()) == stored
+    white = catalog.devices[0].command("color_temp")
+    assert white is not None
+    assert white.service_data(0.156, None)["color_temp_kelvin"] == 2702
+
+
+async def test_a_white_without_a_range(hass: HomeAssistant) -> None:
+    """No range the Hub takes: no White, since its value could not be told in kelvin."""
+    light = add(hass, "light.desk", capabilities=light_modes("color_temp", "xy", ends=(None, None)))
+    (device,) = build(hass, light, light_color=True).devices
+    assert device.command("color_temp") is None
+    assert device.command("hue") is not None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ((2000, 6535), (2000, 6535)),
+        ([2202.4, 6535.6], (2202, 6536)),
+        ((1, 65535), (1, 65535)),
+        ((6535, 2000), None),
+        ((3000, 3000), None),
+        ((3000.1, 3000.4), None),
+        ((0, 6535), None),
+        ((2000, 65536), None),
+        ((2000, None), None),
+        ((True, 6535), None),
+        (("2000", "6535"), None),
+        ((2000,), None),
+        ((float("nan"), 6535), None),
+        (None, None),
+    ],
+)
+def test_kelvin_range(value: Any, expected: tuple[int, int] | None) -> None:
+    """12.2 `range`: two whole numbers from 1 to 65535, the lower one first."""
+    assert kelvin_range(value) == expected
 
 
 async def test_commands_follow_the_profile(hass: HomeAssistant) -> None:

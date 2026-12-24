@@ -135,8 +135,11 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
 - A light, switch, input boolean, fan, cover or media player becomes one Hub device, with the
   commands it supports: power on, off and toggle, steps such as Brightness + or Volume +, a
   slider for brightness, speed, position or volume, and the media player's sources as one
-  Input command. The scenes, scripts and buttons of an area become one device together, named
-  "Actions" and the area's name, such as "Actions Living room".
+  Input command. A light also gets a White slider (warm to cold) and a Color slider (all hues,
+  at full saturation), each when it has them and the Hub's firmware takes them. On a light with
+  only colours, such as an RGB strip, Home Assistant mixes the white from them. The scenes,
+  scripts and buttons of an area become one device together, named "Actions" and the area's
+  name, such as "Actions Living room".
 - A Hub device takes the entity's own name in Home Assistant alone (the name you set on it, or
   the one Home Assistant keeps when you rename its device); an entity without one keeps its
   full name, its device's name first. A name another Hub device already has gets the area, then

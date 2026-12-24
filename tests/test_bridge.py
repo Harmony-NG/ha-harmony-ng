@@ -554,6 +554,47 @@ async def test_commands_call_services(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.parametrize("light_color", [True, False])
+async def test_a_lights_white_and_colour(
+    hass: HomeAssistant, socket_enabled: None, light_color: bool
+) -> None:
+    """Exported, run and reported on a Hub with `ha_light_color`; one without gets neither."""
+    capabilities = {
+        "supported_color_modes": ["color_temp", "xy"],
+        "min_color_temp_kelvin": 2000,
+        "max_color_temp_kelvin": 6500,
+    }
+    desk = add(hass, "light.desk", capabilities=capabilities)
+    hass.states.async_set(
+        "light.desk",
+        "on",
+        {**capabilities, "color_mode": "xy", "hs_color": (273.6, 100.0), "brightness": 255},
+    )
+    calls = async_mock_service(hass, "light", "turn_on")
+    hub = FakeBridgeHub(light_color=light_color)
+    await hub.start()
+    try:
+        entry = await set_up(hass, hub, desk)
+        await acked(entry)
+        assert bridge(entry).last_answer["ok"] is True
+        sent = {c["key"]: c for c in hub.catalogs[0]["devices"][0]["commands"]}
+        await until(lambda: hub.reports)
+        (report,) = hub.reports[0]["report"]["states"]
+        if light_color:
+            assert sent["color_temp"]["range"] == [2000, 6500]
+            assert report["hue"] == 0.76
+            assert (await hub.command(desk.id, "color_temp", value=0.5))["ok"] is True
+            assert calls[0].data["color_temp_kelvin"] == 4250
+            assert (await hub.command(desk.id, "hue", value=0.5))["ok"] is True
+            assert tuple(calls[1].data["hs_color"]) == (180, 100)
+        else:
+            assert not {"color_temp", "hue"} & set(sent)
+            assert "hue" not in report
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await hub.close()
+
+
 async def test_command_errors(
     hass: HomeAssistant, bridge_hub: FakeBridgeHub, lamp: er.RegistryEntry
 ) -> None:

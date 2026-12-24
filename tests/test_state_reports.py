@@ -29,6 +29,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.util import color as color_util
 
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
 from .conftest import HUB_ID, FakeTransport
@@ -138,6 +139,132 @@ def test_exported_input_must_be_an_option() -> None:
     assert state_entry("3", spaced, inputs=(" HDMI 1 ",))["input"] == " HDMI 1 "
     c1 = State("media_player.tv", "on", {"source": "HDMI\x85"})
     assert "input" not in state_entry("3", c1, inputs=("HDMI\x85",))
+
+
+@pytest.mark.parametrize(
+    ("attributes", "fields"),
+    [
+        ({"color_mode": "color_temp", "color_temp_kelvin": 2000}, {"color_temp": 0}),
+        ({"color_mode": "color_temp", "color_temp_kelvin": 2700}, {"color_temp": 0.156}),
+        ({"color_mode": "color_temp", "color_temp_kelvin": 6500}, {"color_temp": 1}),
+        # A light at the end of its range, told in mireds: a few kelvin past it
+        ({"color_mode": "color_temp", "color_temp_kelvin": 6535}, {"color_temp": 1}),
+        ({"color_mode": "color_temp", "color_temp_kelvin": 1996}, {"color_temp": 0}),
+        # Home Assistant gives an hs_color for a white too: the mode decides
+        (
+            {"color_mode": "color_temp", "color_temp_kelvin": 4250, "hs_color": (27.0, 40.1)},
+            {"color_temp": 0.5},
+        ),
+        ({"color_mode": "color_temp", "color_temp_kelvin": None}, {}),
+        (
+            {"color_mode": "color_temp", "color_temp_kelvin": 3000, "min_color_temp_kelvin": None},
+            {},
+        ),
+        ({"color_mode": "hs", "hs_color": (273.6, 100)}, {"hue": 0.76}),
+        ({"color_mode": "xy", "hs_color": (0, 100)}, {"hue": 0}),
+        # and a light on a colour may keep telling the white it had
+        (
+            {"color_mode": "xy", "hs_color": (120.0, 100), "color_temp_kelvin": 2700},
+            {"hue": 0.333},
+        ),
+        ({"color_mode": "rgb", "hs_color": [360, 80]}, {"hue": 1}),
+        ({"color_mode": "rgbw", "hs_color": (120.0, 100.0)}, {"hue": 0.333}),
+        ({"color_mode": "rgbww", "hs_color": (240.0, 100.0)}, {"hue": 0.667}),
+        # No saturation: a white, which has no hue
+        ({"color_mode": "rgb", "hs_color": (0.0, 0.0)}, {}),
+        ({"color_mode": "rgb", "hs_color": None}, {}),
+        ({"color_mode": "rgb", "hs_color": (400, 100)}, {}),
+        ({"color_mode": "white"}, {}),
+        ({"color_mode": "brightness"}, {}),
+        ({"color_mode": None, "hs_color": None, "color_temp_kelvin": None}, {}),
+    ],
+)
+def test_a_lights_white_or_colour(attributes: dict[str, Any], fields: dict[str, Any]) -> None:
+    """13.4: the one the colour mode names, never both, and only to a Hub that takes them."""
+    own = {
+        "supported_color_modes": ["color_temp", "xy"],
+        "min_color_temp_kelvin": 2000,
+        "max_color_temp_kelvin": 6500,
+    }
+    state = State("light.a", "on", {"brightness": 255, **own, **attributes})
+    bare = {"device": "3", "available": True, "power": "on", "level": 1}
+    assert state_entry("3", state, light_color=True) == bare | fields
+    assert state_entry("3", state) == bare
+
+
+@pytest.mark.parametrize("kelvin", [2000, 2700, 4000, 6500])
+@pytest.mark.parametrize("mode", ["hs", "xy", "rgb", "rgbw", "rgbww"])
+def test_a_mixed_white_comes_back(mode: str, kelvin: int) -> None:
+    """A light with only colours: the white Home Assistant mixes is told as that white (13.4)."""
+    hs = color_util.color_temperature_to_hs(kelvin)
+    rgb = color_util.color_hs_to_RGB(*hs)
+    # The colour such a light shows in each mode, as `LightEntity` works out its `hs_color`
+    if mode == "xy":
+        hs = color_util.color_xy_to_hs(*color_util.color_hs_to_xy(*hs))
+    elif mode == "rgb":
+        hs = color_util.color_RGB_to_hs(*rgb)
+    elif mode == "rgbw":
+        hs = color_util.color_RGB_to_hs(
+            *color_util.color_rgbw_to_rgb(*color_util.color_rgb_to_rgbw(*rgb))
+        )
+    elif mode == "rgbww":
+        mixed = color_util.color_temperature_to_rgbww(kelvin, 255, 2000, 6535)
+        hs = color_util.color_RGB_to_hs(*color_util.color_rgbww_to_rgb(*mixed, 2000, 6535))
+    entry = state_entry("3", strip(hs, mode), light_color=True)
+    assert "hue" not in entry
+    assert entry["color_temp"] == pytest.approx((kelvin - 2000) / 4500, abs=0.02)
+
+
+def strip(hs: tuple[float, float], mode: str = "rgb") -> State:
+    """Return a light that has only colours."""
+    return State(
+        "light.strip", "on", {"supported_color_modes": [mode], "color_mode": mode, "hs_color": hs}
+    )
+
+
+@pytest.mark.parametrize(
+    ("hs", "fields"),
+    [
+        # As white as it gets, and a little past the coldest white
+        ((0, 0), {"color_temp": 0.996}),
+        # Near a white
+        ((28.4, 62), {"color_temp": 0.182}),
+        # A pale colour may be further from one: WLED's warm white, a light orange, a light yellow
+        ((40.421, 37.255), {"color_temp": 0.46}),
+        ((37, 50), {"color_temp": 0.311}),
+        ((54, 19.608), {"color_temp": 0.742}),
+        # Pale, and as far from a white as it may be
+        ((43, 40), {"color_temp": 0.451}),
+        # Closer to a white than that, but not pale
+        ((37, 51), {"hue": 0.103}),
+        # Pale, and just too far from a white
+        ((44, 40), {"hue": 0.122}),
+        ((60, 37), {"hue": 0.167}),
+        ((210, 15), {"hue": 0.583}),
+        # The pale colours Home Assistant offers for a light
+        ((219, 50), {"hue": 0.608}),
+        ((277, 41), {"hue": 0.769}),
+        ((307.423, 38.039), {"hue": 0.854}),
+        ((400, 50), {}),
+        ((30, 101), {}),
+        ((30, None), {}),
+        ((30,), {}),
+        ((None, None), {}),
+    ],
+)
+def test_a_colour_or_a_mixed_white(hs: tuple[Any, ...], fields: dict[str, Any]) -> None:
+    """Only a colour close to a mixed white is told as one, a pale one less close."""
+    entry = state_entry("3", strip(hs), light_color=True)  # type: ignore[arg-type]
+    assert {key: entry[key] for key in ("color_temp", "hue") if key in entry} == fields
+
+
+def test_no_hue_of_the_color_slider_is_a_white() -> None:
+    """The Color slider sends full saturation: its knob must not jump to White."""
+    for step in range(1001):
+        hs = color_util.color_RGB_to_hs(*color_util.color_hs_to_RGB(step * 0.36, 100))
+        entry = state_entry("3", strip(hs), light_color=True)
+        assert "hue" in entry, step
+        assert "color_temp" not in entry, step
 
 
 def test_levels() -> None:
