@@ -23,6 +23,7 @@ import re
 import time
 from typing import Any, Final
 
+from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE, ATTR_FAN_MODE, HVACMode
 from homeassistant.components.light import (
     ATTR_COLOR_MODE,
     ATTR_COLOR_TEMP_KELVIN,
@@ -36,7 +37,7 @@ from homeassistant.components.light import (
     color_temp_supported,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
@@ -45,7 +46,16 @@ from homeassistant.util.color import color_hs_to_RGB, color_temperature_to_hs
 from .bridge import HaBridge
 from .const import CONF_STATE_ENTITIES, DOMAIN, ISSUE_STATE_REPORTS_REFUSED
 from .coordinator import HarmonyNgCoordinator
-from .export import MIXED_WHITE, kelvin_range
+from .export import (
+    ATTR_TEMPERATURE_UNIT,
+    MAX_DEGREES,
+    MIN_DEGREES,
+    MIXED_WHITE,
+    MODE_LABELS,
+    ExportDevice,
+    is_number,
+    kelvin_range,
+)
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
     CAP_HA_LIGHT_COLOR,
@@ -177,12 +187,46 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _climate(state: State, device: ExportDevice) -> dict[str, Any]:
+    """Return a climate entity's target, mode, fan speed and room temperature (13.4).
+
+    The target is a part of the range its Temperature slider has in the catalog, the mode and
+    the fan speed are options of their selects.
+    """
+    attributes = state.attributes
+    fields: dict[str, Any] = {}
+    target = device.command("temperature")
+    # After a change of Home Assistant's unit, the catalog and the state may be a moment apart
+    if (
+        target is not None
+        and target.range is not None
+        and attributes.get(ATTR_TEMPERATURE_UNIT, target.unit) == target.unit
+    ):
+        low, high = target.range
+        degrees = attributes.get(ATTR_TEMPERATURE)
+        if is_number(degrees):
+            # One outside the range, such as a frost target, is shown at its end: "+" and "-" go on
+            # from there
+            fields["level"] = _fraction(min(max(degrees, low), high) - low, high - low)
+        room = attributes.get(ATTR_CURRENT_TEMPERATURE)
+        if is_number(room) and MIN_DEGREES <= room <= MAX_DEGREES:
+            fields["temperature"] = round(room, 1)
+    mode, fan = device.command("mode"), device.command("fan_mode")
+    if mode is not None and (label := MODE_LABELS.get(state.state)) in mode.options:
+        fields["mode"] = label
+    speed = attributes.get(ATTR_FAN_MODE)
+    if fan is not None and speed in fan.options and not _CONTROL.search(speed):
+        fields["fan_mode"] = speed
+    return fields
+
+
 def state_entry(
     device_id: str,
     state: State | None,
     *,
     inputs: tuple[str, ...] | None = None,
     light_color: bool = False,
+    climate: ExportDevice | None = None,
 ) -> dict[str, Any]:
     """Return a device's report entry from its entity's state (13.4).
 
@@ -193,6 +237,8 @@ def state_entry(
             Input select (12.2); None for a plain device, whose input names the Hub does
             not know (13.4, `input`).
         light_color: the Hub takes a light's white and colour (`ha_light_color`).
+        climate: the exported device of a climate entity; without it only the power is told,
+            as for an air conditioner the Hub sends infrared to.
     """
     if state is None or state.state == STATE_UNAVAILABLE:
         # Rule 2: an unavailable device has power unknown
@@ -202,7 +248,12 @@ def state_entry(
     entry: dict[str, Any] = {"device": device_id, "available": True, "power": power}
     attributes = state.attributes
     fields: dict[str, Any] = {}
-    if state.domain == "media_player":
+    if state.domain == "climate":
+        if value in MODE_LABELS:
+            entry["power"] = "off" if value == HVACMode.OFF else "on"
+        if climate is not None:
+            fields = _climate(state, climate)
+    elif state.domain == "media_player":
         raw = attributes.get("source")
         if inputs is None:
             source = report_text(raw, MAX_INPUT)
@@ -242,6 +293,8 @@ class Source:
 
     entity_id: str
     inputs: tuple[str, ...] | None = None
+    device: ExportDevice | None = None
+    """The exported device; None for a plain one."""
 
 
 class StateReporter:
@@ -335,6 +388,7 @@ class StateReporter:
                 sources[hub_id] = Source(
                     device.commands[0].entity_id,
                     inputs=selector.options if selector is not None else (),
+                    device=device,
                 )
         data = self.coordinator.data
         registry = er.async_get(self.hass)
@@ -354,6 +408,7 @@ class StateReporter:
             state,
             inputs=source.inputs,
             light_color=CAP_HA_LIGHT_COLOR in self.coordinator.transport.capabilities,
+            climate=source.device,
         )
 
     def _wanted(self) -> bool:

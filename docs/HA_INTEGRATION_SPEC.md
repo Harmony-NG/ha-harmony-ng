@@ -691,7 +691,7 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   profile while the entity is available (a media player only while it is on) and reused while it is not, so a
   catalog never drops commands that bindings name. Commands carry an explicit `class`; sliders and the Input select
   their `stateField`. `state` is `true` for per-entity devices on a Hub that takes reports (7.4), else `false`.
-- **Domains.** One device per light, switch, input boolean, fan, cover and media player; one per area, keyed
+- **Domains.** One device per light, switch, input boolean, fan, cover, media player and climate entity; one per area, keyed
   `area:<area id>:run`, for scenes, scripts and buttons, with one `action` command each keyed by the entity's
   registry id. On a Hub with `ha_light_color`, a light whose `supported_color_modes` has `color_temp` also gets a
   White slider (`stateField` `color_temp`, `range` its lowest and highest kelvin; the value is linear in kelvin and goes
@@ -700,6 +700,23 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   too, with the `range` 2000 to 6500: Home Assistant mixes that white from the light's colours. An older Hub refuses
   the whole catalog for these fields, so it gets neither. A media player's sources become the options of one Input
   select: those of 1 to 31 bytes without `<`, `>` or control characters, distinct, the first 16.
+- **Climate.** Only for a Hub with `ha_climate`: an older one refuses the whole catalog for the fields below, so the
+  entities are left out, and the options flow does not offer them. `temperature` is a slider (`stateField` `level`,
+  `range` from `min_temp` to `max_temp`, `step`, `unit` Home Assistant's), for an entity with `TARGET_TEMPERATURE`.
+  `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more, and that without one: in
+  Fahrenheit Home Assistant rounds to whole degrees and leaves `target_temp_step` in the entity's own unit. It rounds
+  the limits too, so Home Assistant before 2026.12 may refuse a value at the very end of a range when the entity's own
+  unit is another. Such an entity may also round a single step back to where it was. The value goes to
+  `climate.set_temperature` as the nearest step from the range's start, held to the `min_temp` and `max_temp` of the
+  entity's state. `mode` is a select of the entity's HVAC modes (Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in
+  this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for `set_fan_mode`, with the limits of a media
+  player's sources; neither exists with a single option. Some entities offer less in some modes (a narrower range, other
+  fan speeds). What one offered stays in its profile (past 16 fan modes the oldest it no longer offers go), so the
+  catalog does not change with the mode, and the range a remote shows is the one its values are read in; taking the
+  entity out of the export forgets it. The profile takes a mode's offer as soon as the state changes, so a mode left
+  again before the next catalog counts too. A range is in the unit of the entity's state (`temperature_unit`); ranges in
+  two units are never joined, and after a change of Home Assistant's unit a temperature is refused until the catalog has
+  the new one. Presets, swing, humidity and `target_temp_low` with `target_temp_high` are not exported.
 - **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
   when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
   one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned
@@ -808,6 +825,10 @@ The integration reports the state of Home Assistant entities to the Hub, as Harm
   back within 2, and the nearest hue at full saturation is 14 away, 11 on a light in `xy`. A pale colour, with a
   saturation of 50 % at most, may be 25 away: a white from another app is seldom exactly one Home Assistant mixes
   (WLED's warm white is 18 away). An `rgbww` light with only its white channels on is always told as a white.
+  A climate entity is `off` in the mode `off` and `on` in any other. An exported one also gives `level` (the target
+  within the `range` of the catalog, at its end when it is outside), `temperature` (the room's, to a tenth, in the
+  unit of the Temperature slider and only with it), `mode` and `fan_mode` (each one of the select's options). A plain
+  Hub device mapped to a climate entity gets the power alone.
   Text loses control characters (U+0000 to U+001F, U+007F to U+009F) and is cut to 63 or
   32 bytes on a character boundary. A value out of range or of the wrong type is left out rather than sent, since the
   Hub would reject the whole entry. An exported device's `input` is sent only when it is one of its select's options,

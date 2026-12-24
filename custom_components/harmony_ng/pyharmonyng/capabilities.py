@@ -31,6 +31,9 @@ CAP_DEVICE_STATE_REPORTS: Final = "device_state_reports"
 """Reports of the `ha` state source are accepted (API.md 13.4)."""
 CAP_HA_LIGHT_COLOR: Final = "ha_light_color"
 """A light's white and colour: the state fields `color_temp` and `hue` (API.md 12.2, 13.4)."""
+CAP_HA_CLIMATE: Final = "ha_climate"
+"""Climate entities: a slider with `step` and `unit`, the state fields `mode`, `fan_mode` and
+`temperature` (API.md 12.2, 13.4)."""
 
 ALL_CAPABILITIES: Final = frozenset(
     {
@@ -49,5 +52,6 @@ ALL_CAPABILITIES: Final = frozenset(
         CAP_DEVICE_STATE,
         CAP_DEVICE_STATE_REPORTS,
         CAP_HA_LIGHT_COLOR,
+        CAP_HA_CLIMATE,
     }
 )

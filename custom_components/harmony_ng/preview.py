@@ -15,6 +15,7 @@ from .export import GROUPED_GROUP, Catalog, ExportDevice
 from .pyharmonyng import Device
 
 KINDS: Final = {
+    "climate": "climate",
     "cover": "cover",
     "fan": "fan",
     "input_boolean": "switch",

@@ -16,7 +16,7 @@ from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, STATE_UNAVAILABLE
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -34,10 +34,20 @@ from .const import (
     ISSUE_BRIDGE_OTHER_INSTANCE,
     ISSUE_BRIDGE_REFUSED,
 )
-from .export import MAX_FRAME, Catalog, CommandError, LeftOut, Profile, build_catalog, reliable
+from .export import (
+    ATTR_TEMPERATURE_UNIT,
+    MAX_FRAME,
+    Catalog,
+    CommandError,
+    LeftOut,
+    Profile,
+    build_catalog,
+    reliable,
+)
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
     CAP_HA_BRIDGE,
+    CAP_HA_CLIMATE,
     CAP_HA_LIGHT_COLOR,
     Device,
     HaBridgeStatus,
@@ -289,9 +299,26 @@ class HaBridge:
 
     @callback
     def _state_changed(self, event: Event[EventStateChangedData]) -> None:
+        self._keep_offer(event.data["new_state"])
         # Only a change of what the registry can be trusted for (export.reliable)
         if reliable(event.data["old_state"]) != reliable(event.data["new_state"]):
             self._schedule(CHANGE_DELAY)
+
+    @callback
+    def _keep_offer(self, state: State | None) -> None:
+        """Add what a climate entity offers in this mode to its profile, at once.
+
+        A catalog reads the offer up to 5 s later: a mode left again by then would be missed.
+        The registry has the offer before the state is written.
+        """
+        if state is None or state.domain != "climate" or not reliable(state):
+            return
+        entry = er.async_get(self.hass).async_get(state.entity_id)
+        if entry is None or (before := self._profiles.get(entry.id)) is None:
+            return
+        unit = state.attributes.get(ATTR_TEMPERATURE_UNIT)
+        profile = Profile.from_entry(entry, unit or self.hass.config.units.temperature_unit)
+        self._profiles[entry.id] = profile.widened(before)
 
     # Sending the catalog
 
@@ -330,6 +357,7 @@ class HaBridge:
             profiles=self._profiles,
             report_state=CAP_DEVICE_STATE_REPORTS in self.transport.capabilities,
             light_color=CAP_HA_LIGHT_COLOR in self.transport.capabilities,
+            climate=CAP_HA_CLIMATE in self.transport.capabilities,
             hub_devices=self._hub_devices() if hub_devices is None else hub_devices,
         )
 
@@ -466,7 +494,11 @@ class HaBridge:
             if isinstance(kept, Mapping) and kept.get("key") in names:
                 names[str(kept["key"])][str(kept.get("command"))] = str(kept.get("name"))
         self._names = names
-        self._profiles = dict(catalog.profiles)
+        # With what a climate entity offered while the catalog was on its way
+        self._profiles = {
+            key: profile.widened(self._profiles[key]) if key in self._profiles else profile
+            for key, profile in catalog.profiles.items()
+        }
         self._hub_holds = bool(catalog.devices)
         await self._store.async_save(
             {
@@ -575,6 +607,9 @@ class HaBridge:
             raise CommandError(f"Entity {command.entity_id} not found")
         if state.state == STATE_UNAVAILABLE:
             raise CommandError(f"Entity {command.entity_id} is unavailable")
+        if command.unit not in (None, self.hass.config.units.temperature_unit):
+            # The catalog is still in the old unit; Home Assistant would read the number in its new
+            raise CommandError("the temperature unit changed")
         return command.domain, command.service, command.service_data(frame.get("value"), state)
 
 

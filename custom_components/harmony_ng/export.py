@@ -13,11 +13,23 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
+from math import ceil
 import re
-from typing import Any, Final, Self
+from typing import Any, Final, Self, TypeIs
 
+from homeassistant.components.climate import (
+    ATTR_FAN_MODE,
+    ATTR_FAN_MODES,
+    ATTR_HVAC_MODE,
+    ATTR_HVAC_MODES,
+    ATTR_MAX_TEMP,
+    ATTR_MIN_TEMP,
+    ATTR_TARGET_TEMP_STEP,
+    ClimateEntityFeature,
+    HVACMode,
+)
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.light import (
@@ -30,7 +42,14 @@ from homeassistant.components.light import (
     color_temp_supported,
 )
 from homeassistant.components.media_player import MediaPlayerEntityFeature
-from homeassistant.const import STATE_OFF, STATE_STANDBY, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_TEMPERATURE,
+    STATE_OFF,
+    STATE_STANDBY,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
@@ -40,6 +59,7 @@ from .pyharmonyng import MAX_ADMIN_FRAME, Device, encode_frame
 # Domains the options flow offers. The grouped ones become one Hub device per area.
 EXPORT_DOMAINS: Final = (
     "button",
+    "climate",
     "cover",
     "fan",
     "input_boolean",
@@ -65,6 +85,14 @@ MAX_KEY: Final = 64
 MAX_KELVIN: Final = 65535
 MIXED_WHITE: Final = (2000, 6500)
 """The white of a light that has only colours: Home Assistant mixes it from them, any kelvin."""
+MIN_DEGREES: Final = -999
+MAX_DEGREES: Final = 9999
+MIN_STEP: Final = {UnitOfTemperature.CELSIUS: 0.5, UnitOfTemperature.FAHRENHEIT: 1.0}
+"""The least a temperature changes by: with a thermostat's step of 0.1, one degree would take ten
+presses. In Fahrenheit Home Assistant rounds temperatures to whole degrees, and a thermostat's step
+stays in its own unit: half a degree would come back as the one before."""
+MAX_STEPS: Final = 500
+"""The most steps a temperature range has: a remote sends thousandths of the range."""
 MAX_FRAME: Final = MAX_ADMIN_FRAME
 # The catalog's size is measured with the largest message id the listener will use
 SIZE_MSG_ID: Final = 2**31 - 1
@@ -73,6 +101,18 @@ KIND_BUTTON: Final = "button"
 KIND_SWITCH: Final = "switch"
 KIND_SLIDER: Final = "slider"
 KIND_SELECT: Final = "select"
+
+ATTR_TEMPERATURE_UNIT: Final = "temperature_unit"
+MODE_LABELS: Final[Mapping[str, str]] = {
+    HVACMode.OFF: "Off",
+    HVACMode.HEAT: "Heat",
+    HVACMode.COOL: "Cool",
+    HVACMode.HEAT_COOL: "Heat/Cool",
+    HVACMode.AUTO: "Auto",
+    HVACMode.DRY: "Dry",
+    HVACMode.FAN_ONLY: "Fan only",
+}
+"""The options of a climate entity's Mode, in this order: entities list theirs in any."""
 
 _KEY = re.compile(r"[A-Za-z0-9._:\-]+")
 _FORBIDDEN = re.compile(r"[<>\x00-\x1f\x7f]")
@@ -101,6 +141,10 @@ class _Spec:
     """The light has a white temperature with a range (`Profile.white`)."""
     color: bool = False
     sources: bool = False
+    degrees: bool = False
+    """A climate entity's target temperature, with a range (`Climate.range`)."""
+    modes: bool = False
+    fan_modes: bool = False
     state_field: str | None = None
     value_field: str | None = None
     scale: int | None = None
@@ -182,7 +226,21 @@ _MEDIA_PLAYER: Final = (
           features=_MP.SELECT_SOURCE, sources=True, state_field="input", value_field="source"),
 )  # fmt: skip
 
+_CF = ClimateEntityFeature
+_CLIMATE: Final = (
+    _Spec("temperature", "Temperature", "Temperature", KIND_SLIDER, "action", "set_temperature",
+          features=_CF.TARGET_TEMPERATURE, degrees=True, state_field="level",
+          value_field=ATTR_TEMPERATURE),
+    _Spec("mode", "Mode", "Mode", KIND_SELECT, "action", "set_hvac_mode",
+          modes=True, state_field="mode", value_field=ATTR_HVAC_MODE),
+    _Spec("fan_mode", "FanMode", "Fan", KIND_SELECT, "action", "set_fan_mode",
+          features=_CF.FAN_MODE, fan_modes=True, state_field="fan_mode",
+          value_field=ATTR_FAN_MODE),
+    *_power(on=_CF.TURN_ON, off=_CF.TURN_OFF),
+)  # fmt: skip
+
 _SPECS: Final[Mapping[str, tuple[_Spec, ...]]] = {
+    "climate": _CLIMATE,
     "light": _LIGHT,
     "switch": _power(),
     "input_boolean": _power(),
@@ -208,6 +266,93 @@ def kelvin_range(value: Any) -> tuple[int, int] | None:
     return (warmest, coldest) if warmest < coldest else None
 
 
+def is_number(value: Any) -> TypeIs[int | float]:
+    """Return whether `value` is a number; a bool is none."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _degrees(value: float) -> float:
+    """Return `value` to two decimals, a whole one without them."""
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+def degrees_range(value: Any) -> tuple[float, float] | None:
+    """Return `value` as a temperature range the Hub takes (12.2 `range`), None when it is none."""
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        return None
+    if any(not is_number(end) or not MIN_DEGREES <= end <= MAX_DEGREES for end in value):
+        return None
+    low, high = _degrees(value[0]), _degrees(value[1])
+    return (low, high) if low < high else None
+
+
+@dataclass(frozen=True, slots=True)
+class Climate:
+    """What a climate entity offers. Its temperatures are in `unit`, Home Assistant's."""
+
+    range: tuple[float, float] | None = None
+    step: float | None = None
+    """The entity's own; None when it tells none."""
+    unit: str = UnitOfTemperature.CELSIUS
+    modes: tuple[str, ...] = ()
+    fan_modes: tuple[str, ...] = ()
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> Self:
+        """Read it from an entity's capabilities, or as `to_json` stored it: the same names."""
+        step = data.get(ATTR_TARGET_TEMP_STEP)
+        modes = tuple(str(mode) for mode in data.get(ATTR_HVAC_MODES) or ())
+        return cls(
+            range=degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP))),
+            step=step if is_number(step) and 0 < step <= MAX_DEGREES else None,
+            unit=str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS),
+            modes=tuple(mode for mode in MODE_LABELS if mode in modes),
+            fan_modes=tuple(str(mode) for mode in data.get(ATTR_FAN_MODES) or ()),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        """Return the stored form."""
+        low, high = self.range or (None, None)
+        return {ATTR_MIN_TEMP: low, ATTR_MAX_TEMP: high, ATTR_TARGET_TEMP_STEP: self.step,
+                ATTR_TEMPERATURE_UNIT: self.unit, ATTR_HVAC_MODES: list(self.modes),
+                ATTR_FAN_MODES: list(self.fan_modes)}  # fmt: skip
+
+    def widened(self, before: Climate) -> Self:
+        """Return it with what the entity offered `before` too.
+
+        A command takes `MAX_OPTIONS`: past them the oldest fan modes it no longer offers go.
+        """
+        limits, step = self.range, self.step
+        if before.unit == self.unit and before.range is not None:
+            low, high = self.range or before.range
+            limits = (min(low, before.range[0]), max(high, before.range[1]))
+            step = min((s for s in (step, before.step) if s is not None), default=None)
+        fan_modes = tuple(dict.fromkeys((*before.fan_modes, *self.fan_modes)))
+        gone = [mode for mode in fan_modes if mode not in self.fan_modes]
+        dropped = gone[: max(len(fan_modes) - MAX_OPTIONS, 0)]
+        return replace(
+            self,
+            range=limits,
+            step=step,
+            modes=tuple(mode for mode in MODE_LABELS if mode in (*before.modes, *self.modes)),
+            fan_modes=tuple(mode for mode in fan_modes if mode not in dropped),
+        )
+
+    @property
+    def export_step(self) -> float:
+        """Return what one press changes: the entity's step, or the least multiple that will do.
+
+        Without a step of its own, the one Home Assistant's dashboards use.
+        """
+        smallest = MIN_STEP.get(self.unit, 0.5)
+        step = self.step or smallest
+        low, high = self.range or (0, 0)
+        least = max(smallest, (high - low) / MAX_STEPS)
+        # Rounded first: 0.54 / 0.06 comes out just above 9
+        return min(_degrees(step * ceil(round(least / step, 6))), _degrees(high - low) or smallest)
+
+
 @dataclass(frozen=True, slots=True)
 class Profile:
     """What an entity offers, as the registry last showed it while the entity was available."""
@@ -218,10 +363,11 @@ class Profile:
     white: tuple[int, int] | None = None
     """The range of a light's white in kelvin, the warmest first; `MIXED_WHITE` without its own."""
     color: bool = False
+    climate: Climate | None = None
 
     @classmethod
-    def from_entry(cls, entry: er.RegistryEntry) -> Self:
-        """Read the profile from the registry entry."""
+    def from_entry(cls, entry: er.RegistryEntry, unit: str = UnitOfTemperature.CELSIUS) -> Self:
+        """Read the profile from the registry entry; `unit` is that of its temperatures."""
         capabilities = entry.capabilities or {}
         sources = capabilities.get("source_list") or ()
         modes = capabilities.get("supported_color_modes")
@@ -241,24 +387,47 @@ class Profile:
             sources=tuple(str(source) for source in sources),
             white=white,
             color=color,
+            climate=(
+                Climate.from_json({**capabilities, ATTR_TEMPERATURE_UNIT: unit})
+                if entry.domain == "climate"
+                else None
+            ),
         )
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Self:
         """Read a stored profile."""
+        climate = data.get("climate")
         return cls(
             features=int(data.get("features", 0)),
             brightness=bool(data.get("brightness", False)),
             sources=tuple(str(source) for source in data.get("sources", ())),
             white=kelvin_range(data.get("white")),
             color=bool(data.get("color", False)),
+            climate=Climate.from_json(climate) if isinstance(climate, Mapping) else None,
         )
 
     def to_json(self) -> dict[str, Any]:
         """Return the stored form."""
         return {"features": self.features, "brightness": self.brightness,
                 "sources": list(self.sources), "white": self.white and list(self.white),
-                "color": self.color}  # fmt: skip
+                "color": self.color,
+                "climate": self.climate and self.climate.to_json()}  # fmt: skip
+
+    def widened(self, before: Profile) -> Self:
+        """Return the profile with what a climate entity offered `before` too.
+
+        Some offer less in some modes: a narrower range, other fan speeds, no target while
+        off. Their commands would come and go with the mode, and the range a remote shows
+        would no longer be the one its values are read in, so what was offered stays.
+        """
+        if self.climate is None or before.climate is None:
+            return self
+        return replace(
+            self,
+            features=self.features | before.features,
+            climate=self.climate.widened(before.climate),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,8 +448,13 @@ class ExportCommand:
     scale: int | None = None
     toggle_attribute: str | None = None
     fixed: Mapping[str, Any] = field(default_factory=dict)
-    kelvin: tuple[int, int] | None = None
-    """The range a light's white goes over, from 0 to 1."""
+    range: tuple[float, float] | None = None
+    """The range a slider goes over, from 0 to 1: a light's white in kelvin, or a temperature
+    in `unit`, which has a `step` too."""
+    step: float | None = None
+    unit: str | None = None
+    values: Mapping[str, str] = field(default_factory=dict)
+    """What an option is in Home Assistant, for those that are not the same there."""
 
     def to_json(self) -> dict[str, Any]:
         """Return the command as the catalog sends it (12.2)."""
@@ -295,8 +469,12 @@ class ExportCommand:
             data["options"] = list(self.options)
         if self.state_field is not None:
             data["stateField"] = self.state_field
-        if self.kelvin is not None:
-            data["range"] = list(self.kelvin)
+        if self.range is not None:
+            data["range"] = list(self.range)
+        if self.step is not None:
+            data["step"] = self.step
+        if self.unit is not None:
+            data["unit"] = self.unit
         return data
 
     def service_data(self, value: Any, state: State | None) -> dict[str, Any]:
@@ -314,8 +492,10 @@ class ExportCommand:
                 raise CommandError("value out of range")
             if not 0 <= value <= 1:
                 raise CommandError("value out of range")
-            if self.kelvin is not None:
-                warmest, coldest = self.kelvin
+            if self.range is not None and self.step is not None:
+                data[self.value_field] = self._temperature(value, state)
+            elif self.range is not None:
+                warmest, coldest = self.range
                 data[self.value_field] = round(warmest + (coldest - warmest) * value)
             elif self.value_field == ATTR_HS_COLOR:
                 data[self.value_field] = [round(value * 360, 1), 100]
@@ -324,12 +504,29 @@ class ExportCommand:
         elif self.kind == KIND_SELECT:
             if not isinstance(value, str) or value not in self.options:
                 raise CommandError("value out of range")
-            data[self.value_field] = value
+            data[self.value_field] = self.values.get(value, value)
         else:
             # A switch with a value: the opposite of what the entity shows now
             current = state.attributes.get(self.toggle_attribute or "") if state else None
             data[self.value_field] = not current
         return data
+
+    def _temperature(self, value: float, state: State | None) -> float:
+        """Return the temperature of `value`: a whole step from the range's start.
+
+        Within what the entity takes now: in its present mode that may be less than the range
+        (`Profile.widened`), and Home Assistant refuses a temperature outside it.
+        """
+        assert self.range is not None and self.step is not None  # noqa: S101
+        low, high = self.range
+        # The last whole step within the range, as the remotes and the web app show its end
+        last = int((high - low) / self.step + 1e-6)
+        degrees = low + min(round((high - low) * value / self.step), last) * self.step
+        attributes = state.attributes if state is not None else {}
+        now = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
+        if now is not None and attributes.get(ATTR_TEMPERATURE_UNIT, self.unit) == self.unit:
+            degrees = min(max(degrees, now[0]), now[1])
+        return _degrees(degrees)
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,10 +701,23 @@ def _commands(
             continue
         if spec.color and not (light_color and profile.color):
             continue
+        climate = profile.climate or Climate()
+        if spec.degrees and climate.range is None:
+            continue
         options: tuple[str, ...] = ()
+        values: Mapping[str, str] = {}
         if spec.sources:
             options = _options(profile.sources)
             if not options:
+                continue
+        if spec.modes or spec.fan_modes:
+            if spec.modes:
+                values = {MODE_LABELS[mode]: mode for mode in climate.modes}
+                options = tuple(values)
+            else:
+                options = _options(climate.fan_modes)
+            if len(options) < 2:
+                # A fridge that is always in the same mode: nothing to choose
                 continue
         commands.append(
             ExportCommand(
@@ -525,7 +735,10 @@ def _commands(
                 scale=spec.scale,
                 toggle_attribute=spec.toggle_attribute,
                 fixed=spec.fixed,
-                kelvin=profile.white if spec.white else None,
+                range=climate.range if spec.degrees else profile.white if spec.white else None,
+                step=climate.export_step if spec.degrees else None,
+                unit=climate.unit if spec.degrees else None,
+                values=values,
             )
         )
     return commands
@@ -534,8 +747,8 @@ def _commands(
 def _options(sources: Iterable[str]) -> tuple[str, ...]:
     """Return the sources the Hub can take as options: 1 to 31 bytes, clean, distinct, 16.
 
-    Each goes back unchanged to `select_source`, so one that is no UTF-8 (a lone
-    surrogate) is left out rather than cleaned.
+    Each goes back unchanged to `select_source` or `set_fan_mode`, so one that is no UTF-8
+    (a lone surrogate) is left out rather than cleaned.
     """
     options: list[str] = []
     for source in sources:
@@ -566,6 +779,7 @@ def build_catalog(
     profiles: Mapping[str, Profile],
     report_state: bool = False,
     light_color: bool = False,
+    climate: bool = False,
     hub_devices: Iterable[Device] = (),
 ) -> Catalog:
     """Build the catalog of the exported entities.
@@ -583,6 +797,8 @@ def build_catalog(
             per-entity device says it will report (`state: true`, 12.2).
         light_color: the Hub takes a light's white and colour (`ha_light_color`); one
             without refuses the whole catalog for their `stateField`.
+        climate: the Hub takes climate entities (`ha_climate`); one without refuses the
+            whole catalog for their fields, so they are left out.
         hub_devices: every device of the Hub, plain and `HomeAssistant`. A name may not
             equal another Hub device's name or id (12.2), so those are taken: a device
             gets the area or a number instead, and the Hub never refuses the catalog for
@@ -607,14 +823,21 @@ def build_catalog(
         if entry.disabled:
             left_out.append(LeftOut(entry.entity_id, "disabled"))
             continue
+        if entry.domain == "climate" and not climate:
+            left_out.append(LeftOut(entry.entity_id, "needs newer firmware on the Hub"))
+            continue
         area_id = entity_area_id(hass, entry)
         if entry.domain in GROUPED_DOMAINS:
             grouped.setdefault(area_id, []).append(entry)
             continue
         stored = profiles.get(entry.id)
-        profile = Profile.from_entry(entry)
-        if stored is not None and not reliable(hass.states.get(entry.entity_id)):
-            profile = stored
+        state = hass.states.get(entry.entity_id)
+        # The state tells the unit the entity last wrote its range in: after a change of
+        # Home Assistant's own, that is still the old one until it writes again
+        unit = state.attributes.get(ATTR_TEMPERATURE_UNIT) if state is not None else None
+        profile = Profile.from_entry(entry, unit or hass.config.units.temperature_unit)
+        if stored is not None:
+            profile = profile.widened(stored) if reliable(state) else stored
         used_profiles[entry.id] = profile
         commands = _commands(
             entry.domain,

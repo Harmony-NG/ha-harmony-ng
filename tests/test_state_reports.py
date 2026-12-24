@@ -23,6 +23,7 @@ from custom_components.harmony_ng.const import (
     ISSUE_STATE_REPORTS_REFUSED,
 )
 from custom_components.harmony_ng.diagnostics import async_get_config_entry_diagnostics
+from custom_components.harmony_ng.export import ExportDevice
 from custom_components.harmony_ng.pyharmonyng import HarmonyNgConnectionError
 from custom_components.harmony_ng.report import StateReporter, report_text, state_entry
 from homeassistant.const import CONF_HOST, CONF_PORT
@@ -34,7 +35,7 @@ from homeassistant.util import color as color_util
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
 from .conftest import HUB_ID, FakeTransport
 from .test_bridge import OTHER, later, until
-from .test_export import add
+from .test_export import AC, add, build, climate_offer
 
 TV = "70321456"
 SOUNDBAR = "70321457"
@@ -293,6 +294,95 @@ def test_a_dimmed_rgbww_white_is_no_hue(brightness: int) -> None:
         "light.strip", "on", {**strip((0, 100), "rgbww").attributes, "rgbww_color": (9, 0, 0, 0, 0)}
     )
     assert state_entry("3", red, light_color=True)["hue"] == 0
+
+
+@pytest.fixture
+def ac(hass: HomeAssistant) -> ExportDevice:
+    """An exported air conditioner: 17 to 30 °C."""
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer(), state="cool")
+    return build(hass, entity).devices[0]
+
+
+@pytest.mark.parametrize(
+    ("value", "attributes", "fields"),
+    [
+        (
+            "cool",
+            {"temperature": 23.5, "current_temperature": 25.26, "fan_mode": "Turbo"},
+            {
+                "power": "on",
+                "level": 0.5,
+                "temperature": 25.3,
+                "mode": "Cool",
+                "fan_mode": "Turbo",
+            },
+        ),
+        # Off, and still telling its target
+        ("off", {"temperature": 17}, {"power": "off", "level": 0, "mode": "Off"}),
+        ("fan_only", {"temperature": 30}, {"power": "on", "level": 1, "mode": "Fan only"}),
+        # A mode and a speed that are no option
+        ("auto", {"fan_mode": "high"}, {"power": "on"}),
+        ("unknown", {"temperature": 18.3}, {"power": "unknown", "level": 0.1}),
+        # One out of the range is at its end
+        ("heat", {"temperature": 16.5}, {"power": "on", "level": 0, "mode": "Heat"}),
+        ("heat", {"temperature": 86}, {"power": "on", "level": 1, "mode": "Heat"}),
+        # No target, or none that is a number
+        ("heat", {"temperature": None, "target_temp_low": 19}, {"power": "on", "mode": "Heat"}),
+        (
+            "heat",
+            {"temperature": "21", "current_temperature": float("nan"), "fan_mode": ["low"]},
+            {"power": "on", "mode": "Heat"},
+        ),
+        (
+            "heat",
+            {"temperature": True, "current_temperature": 1e9},
+            {"power": "on", "mode": "Heat"},
+        ),
+        # In another unit than the catalog's, for the moment it takes to send a new one
+        (
+            "heat",
+            {"temperature": 70, "current_temperature": 71, "temperature_unit": "°F"},
+            {"power": "on", "mode": "Heat"},
+        ),
+    ],
+)
+def test_a_climate_entity(
+    ac: ExportDevice, value: str, attributes: dict[str, Any], fields: dict[str, Any]
+) -> None:
+    """13.4: the target in the slider's range, the options as the catalog has them, the room."""
+    state = State("climate.ac", value, attributes)
+    bare = {"device": "3", "available": True}
+    assert state_entry("3", state, climate=ac) == bare | fields
+    # A plain Hub device, as an air conditioner sent infrared: its power alone
+    assert state_entry("3", state) == bare | {"power": fields["power"]}
+
+
+def test_a_fan_speed_the_hub_refuses(hass: HomeAssistant) -> None:
+    """The Hub takes a control character past U+007F in an option, but in no report (13.4)."""
+    speed = "low\x85"
+    offer = climate_offer(fan_modes=["auto", speed])
+    entity = add(hass, "climate.b", features=AC, capabilities=offer, state="cool")
+    device = build(hass, entity).devices[0]
+    fan = device.command("fan_mode")
+    assert fan is not None
+    assert speed in fan.options
+    for value, reported in (("auto", True), (speed, False)):
+        state = State("climate.b", "cool", {"fan_mode": value})
+        assert ("fan_mode" in state_entry("3", state, climate=device)) is reported
+
+
+def test_a_climate_entity_with_fewer_commands(hass: HomeAssistant) -> None:
+    """No field without its command: the Hub has no range, unit or options to read it by."""
+    entity = add(hass, "climate.b", capabilities={"hvac_modes": ["off", "heat"]}, state="heat")
+    state = State(
+        "climate.b", "heat", {"temperature": 20, "current_temperature": 21, "fan_mode": "auto"}
+    )
+    assert state_entry("3", state, climate=build(hass, entity).devices[0]) == {
+        "device": "3",
+        "available": True,
+        "power": "on",
+        "mode": "Heat",
+    }
 
 
 def test_levels() -> None:
@@ -910,6 +1000,8 @@ async def test_state_step_maps_and_reports(
     schema = result["data_schema"]
     assert schema is not None
     assert [str(key) for key in schema.schema] == ["LG OLED TV"]
+    (selector,) = schema.schema.values()
+    assert {"climate", "media_player"} <= set(selector.config["domain"])
     hass.states.async_set("media_player.yaml_only", "on")
     own = next(
         e.entity_id

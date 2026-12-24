@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import timedelta
 import importlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from unittest.mock import patch
 
 import pytest
@@ -38,7 +38,7 @@ from custom_components.harmony_ng.pyharmonyng import (
 )
 from homeassistant.components.media_player import MediaPlayerEntityFeature as Feature
 from homeassistant.const import CONF_HOST, CONF_PORT
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import (
@@ -48,6 +48,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from homeassistant.util.yaml import load_yaml_dict
 
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
@@ -590,6 +591,170 @@ async def test_a_lights_white_and_colour(
         else:
             assert not {"color_temp", "hue"} & set(sent)
             assert "hue" not in report
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await hub.close()
+
+
+@pytest.mark.parametrize("climate", [True, False])
+async def test_a_thermostat(hass: HomeAssistant, socket_enabled: None, climate: bool) -> None:
+    """Exported, run and reported on a Hub with `ha_climate`; one without is not told of it."""
+    offer = {"hvac_modes": ["heat", "off"], "min_temp": 15, "max_temp": 32, "target_temp_step": 0.1}
+    entity = add(hass, "climate.bedroom", features=385, capabilities=offer)
+    lamp = add(hass, "light.desk")
+    hass.states.async_set(
+        "climate.bedroom",
+        "heat",
+        {**offer, "temperature": 21.5, "current_temperature": 23.64, "temperature_unit": "°C"},
+    )
+    calls = [
+        async_mock_service(hass, "climate", service)
+        for service in ("set_temperature", "set_hvac_mode", "turn_off")
+    ]
+    hub = FakeBridgeHub(climate=climate)
+    await hub.start()
+    try:
+        entry = await set_up(hass, hub, entity, lamp)
+        await acked(entry)
+        assert bridge(entry).last_answer["ok"] is True
+        await until(lambda: hub.reports)
+        states = {state["device"]: state for state in hub.reports[0]["report"]["states"]}
+        if climate:
+            ids = bridge(entry).device_ids
+            assert states[ids[entity.id]] == {
+                "device": ids[entity.id],
+                "available": True,
+                "power": "on",
+                "level": 0.382,
+                "mode": "Heat",
+                "temperature": 23.6,
+            }
+            assert (await hub.command(entity.id, "temperature", value=0.412))["ok"] is True
+            assert calls[0][0].data["temperature"] == 22
+            assert (await hub.command(entity.id, "mode", value="Off"))["ok"] is True
+            assert calls[1][0].data["hvac_mode"] == "off"
+            assert (await hub.command(entity.id, "off"))["ok"] is True
+            assert calls[2][0].data["entity_id"] == "climate.bedroom"
+        else:
+            assert [device["key"] for device in hub.catalogs[0]["devices"]] == [lamp.id]
+            assert len(states) == 1
+            assert [left.entity for left in bridge(entry).left_out] == ["climate.bedroom"]
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await hub.close()
+
+
+AC_MODES: Final = {
+    "cool": (17, 30, ["auto", "low"]),
+    "heat": (16, 28, ["auto", "medium"]),
+    "dry": (10, 25, ["auto"]),
+    "fan_only": (17, 32, ["low", "high"]),
+}
+
+
+def set_mode(hass: HomeAssistant, entity_id: str, mode: str) -> None:
+    """Switch the air conditioner, as Home Assistant writes it: the registry, then the state."""
+    low, high, fan_modes = AC_MODES[mode]
+    offer = {"hvac_modes": ["off", *AC_MODES], "min_temp": low, "max_temp": high,
+             "target_temp_step": 1, "fan_modes": fan_modes}  # fmt: skip
+    er.async_get(hass).async_update_entity(entity_id, capabilities=offer)
+    hass.states.async_set(entity_id, mode, {**offer, "temperature_unit": "°C"})
+
+
+async def test_modes_gone_through_quickly(hass: HomeAssistant, bridge_hub: FakeBridgeHub) -> None:
+    """What every mode offers is kept, also one left again before the next catalog."""
+    entity = add(hass, "climate.ac", features=9)
+    set_mode(hass, entity.entity_id, "cool")
+    entry = await set_up(hass, bridge_hub, entity)
+    await acked(entry)
+    allow_change(entry, bridge_hub)
+    for mode in ("heat", "dry", "fan_only", "cool"):
+        set_mode(hass, entity.entity_id, mode)
+    later(hass, 1.1)
+    await until(lambda: len(bridge_hub.answers) == 2)
+    sent = {
+        c["key"]: c.get("range") or c.get("options")
+        for c in bridge_hub.catalogs[1]["devices"][0]["commands"]
+    }
+    assert sent["temperature"] == [10, 32]
+    assert set(sent["fan_mode"]) == {"auto", "low", "medium", "high"}
+    # One that is not there offers nothing new, and an entity id nobody knows neither
+    kept = dict(bridge(entry)._profiles)
+    er.async_get(hass).async_update_entity(entity.entity_id, capabilities={"min_temp": 1})
+    hass.states.async_set(entity.entity_id, "unavailable")
+    bridge(entry)._keep_offer(State("climate.nobody", "cool"))
+    bridge(entry)._keep_offer(None)
+    assert bridge(entry)._profiles == kept
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_mode_while_the_catalog_is_on_its_way(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """The Hub's answer to a catalog does not take back what a mode offered meanwhile."""
+    entity = add(hass, "climate.ac", features=9)
+    set_mode(hass, entity.entity_id, "cool")
+    entry = await set_up(hass, bridge_hub, entity)
+    await acked(entry)
+    the_bridge = bridge(entry)
+    catalog = the_bridge.build()
+    for mode in ("dry", "cool"):
+        set_mode(hass, entity.entity_id, mode)
+    await the_bridge._answer(catalog, catalog.to_json(), {"ok": True, "changed": False})
+    target = the_bridge.build().devices[0].command("temperature")
+    assert target is not None
+    assert target.range == (10, 30)
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_temperature_in_the_old_unit(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """Home Assistant would read the number in its new unit, so none goes out until a new catalog."""
+    entity = add(hass, "climate.ac", features=9)
+    set_mode(hass, entity.entity_id, "cool")
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    entry = await set_up(hass, bridge_hub, entity)
+    await acked(entry)
+    assert (await bridge_hub.command(entity.id, "temperature", value=0))["ok"] is True
+    assert [call.data["temperature"] for call in calls] == [17]
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    refused = await bridge_hub.command(entity.id, "temperature", value=0)
+    assert (refused["ok"], refused["error"]) == (False, "the temperature unit changed")
+    assert len(calls) == 1
+    # The mode has no unit
+    assert (await bridge_hub.command(entity.id, "mode", value="Dry"))["ok"] is True
+    assert len(modes) == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("climate", [True, False])
+async def test_the_export_step_offers_climate(
+    hass: HomeAssistant, socket_enabled: None, climate: bool
+) -> None:
+    """Only on a Hub that takes it, or while one is in the export: the form must take it back."""
+    entity = add(
+        hass, "climate.bedroom", features=385, capabilities={"hvac_modes": ["off", "heat"]}
+    )
+    hub = FakeBridgeHub(climate=climate)
+    await hub.start()
+
+    def offered(result: dict[str, Any]) -> bool:
+        ((_, selector),) = result["data_schema"].schema.items()
+        return "climate" in selector.config["domain"]
+
+    try:
+        entry = await set_up(hass, hub)
+        assert offered(await open_export(hass, entry)) is climate
+        await hass.config_entries.async_unload(entry.entry_id)
+        hass.config_entries.async_update_entry(entry, options={CONF_EXPORT: [entity.id]})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert offered(await open_export(hass, entry))
+        result = await choose(hass, entry, entity.entity_id)
+        preview = result["description_placeholders"]["preview"]
+        assert ("(no area, climate, reports its state): Mode" in preview) is climate
+        assert ("needs newer firmware on the Hub" in preview) is not climate
         await hass.config_entries.async_unload(entry.entry_id)
     finally:
         await hub.close()
