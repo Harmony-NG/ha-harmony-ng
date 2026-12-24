@@ -229,6 +229,9 @@ def strip(hs: tuple[float, float], mode: str = "rgb") -> State:
         ((0, 0), {"color_temp": 0.996}),
         # Near a white
         ((28.4, 62), {"color_temp": 0.182}),
+        # As far from one as a colour that is not pale may be, and just too far
+        ((25, 70), {"color_temp": 0.118}),
+        ((26, 80), {"hue": 0.072}),
         # A pale colour may be further from one: WLED's warm white, a light orange, a light yellow
         ((40.421, 37.255), {"color_temp": 0.46}),
         ((37, 50), {"color_temp": 0.311}),
@@ -258,13 +261,38 @@ def test_a_colour_or_a_mixed_white(hs: tuple[Any, ...], fields: dict[str, Any]) 
     assert {key: entry[key] for key in ("color_temp", "hue") if key in entry} == fields
 
 
-def test_no_hue_of_the_color_slider_is_a_white() -> None:
-    """The Color slider sends full saturation: its knob must not jump to White."""
+@pytest.mark.parametrize("mode", ["rgb", "xy"])
+def test_no_hue_of_the_color_slider_is_a_white(mode: str) -> None:
+    """The Color slider sends full saturation: its knob must not jump to White.
+
+    A light that works in xy comes closest to one: Home Assistant rounds its colour.
+    """
     for step in range(1001):
-        hs = color_util.color_RGB_to_hs(*color_util.color_hs_to_RGB(step * 0.36, 100))
-        entry = state_entry("3", strip(hs), light_color=True)
+        if mode == "xy":
+            hs = color_util.color_xy_to_hs(*color_util.color_hs_to_xy(step * 0.36, 100))
+        else:
+            hs = color_util.color_RGB_to_hs(*color_util.color_hs_to_RGB(step * 0.36, 100))
+        entry = state_entry("3", strip(hs, mode), light_color=True)
         assert "hue" in entry, step
         assert "color_temp" not in entry, step
+
+
+@pytest.mark.parametrize("brightness", [3, 13, 128, 255])
+def test_a_dimmed_rgbww_white_is_no_hue(brightness: int) -> None:
+    """With only its white channels on, a light is in white, however dim (13.4)."""
+    for kelvin in range(2000, 6501, 50):
+        channels = color_util.color_temperature_to_rgbww(kelvin, brightness, 2000, 6535)
+        hs = color_util.color_RGB_to_hs(*color_util.color_rgbww_to_rgb(*channels, 2000, 6535))
+        light = strip(hs, "rgbww")
+        state = State("light.strip", "on", {**light.attributes, "rgbww_color": channels})
+        entry = state_entry("3", state, light_color=True)
+        assert "color_temp" in entry, kelvin
+        assert "hue" not in entry, kelvin
+    # One of its colours on: the colour tells again
+    red = State(
+        "light.strip", "on", {**strip((0, 100), "rgbww").attributes, "rgbww_color": (9, 0, 0, 0, 0)}
+    )
+    assert state_entry("3", red, light_color=True)["hue"] == 0
 
 
 def test_levels() -> None:

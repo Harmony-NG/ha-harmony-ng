@@ -805,8 +805,9 @@ The integration reports the state of Home Assistant entities to the Hub, as Harm
   `color_mode` names: Home Assistant can give an `hs_color` for a white too. A colour without saturation gives no `hue`.
   A light with only colours has no colour mode for a mixed white: a colour within 10 (in RGB, of 255) of the one Home
   Assistant mixes for a white from 2000 to 6500 K is told as that `color_temp`, any other as `hue`. A mixed white comes
-  back within 2, and the nearest hue at full saturation is 14 away. A pale colour, with a saturation of 50 % at most,
-  may be 25 away: a white from another app is seldom exactly one Home Assistant mixes (WLED's warm white is 18 away).
+  back within 2, and the nearest hue at full saturation is 14 away, 11 on a light in `xy`. A pale colour, with a
+  saturation of 50 % at most, may be 25 away: a white from another app is seldom exactly one Home Assistant mixes
+  (WLED's warm white is 18 away). An `rgbww` light with only its white channels on is always told as a white.
   Text loses control characters (U+0000 to U+001F, U+007F to U+009F) and is cut to 63 or
   32 bytes on a character boundary. A value out of range or of the wrong type is left out rather than sent, since the
   Hub would reject the whole entry. An exported device's `input` is sent only when it is one of its select's options,

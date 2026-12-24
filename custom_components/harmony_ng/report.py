@@ -29,6 +29,7 @@ from homeassistant.components.light import (
     ATTR_HS_COLOR,
     ATTR_MAX_COLOR_TEMP_KELVIN,
     ATTR_MIN_COLOR_TEMP_KELVIN,
+    ATTR_RGBWW_COLOR,
     ATTR_SUPPORTED_COLOR_MODES,
     ColorMode,
     color_supported,
@@ -70,7 +71,8 @@ MAX_FRAME: Final = 4095
 MIXED_WHITE_STEP: Final = 10
 MIXED_WHITE_DISTANCE: Final = 10
 """How far, in RGB, a colour may be from a mixed white and still be told as that white: one Home
-Assistant mixed comes back within 2, and the nearest hue at full saturation is 14 away."""
+Assistant mixed comes back within 2, and the nearest hue at full saturation is 14 away, 11 on a
+light that works in xy."""
 PALE_SATURATION: Final = 50
 PALE_WHITE_DISTANCE: Final = 25
 """The same for a pale colour, up to this saturation: a white from another app or a colour wheel
@@ -123,12 +125,15 @@ def _mixed_whites() -> tuple[tuple[int, tuple[int, int, int]], ...]:
     )
 
 
-def _mixed_white(hue: float, saturation: float) -> int | None:
-    """Return the kelvin of the white this colour is, None when it is no white."""
+def _mixed_white(hue: float, saturation: float, *, white: bool = False) -> int | None:
+    """Return the kelvin of the white this colour is, None when it is no white.
+
+    With `white` it is one for certain, and the nearest is returned.
+    """
     rgb = color_hs_to_RGB(hue, saturation)
-    kelvin, white = min(_mixed_whites(), key=lambda mixed: dist(mixed[1], rgb))
+    kelvin, nearest = min(_mixed_whites(), key=lambda mixed: dist(mixed[1], rgb))
     limit = PALE_WHITE_DISTANCE if saturation <= PALE_SATURATION else MIXED_WHITE_DISTANCE
-    return kelvin if dist(white, rgb) <= limit else None
+    return kelvin if white or dist(nearest, rgb) <= limit else None
 
 
 def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
@@ -161,7 +166,9 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
         if hue is None or saturation is None:
             return {}
         if not color_temp_supported(attributes.get(ATTR_SUPPORTED_COLOR_MODES)):
-            white = _mixed_white(*color)
+            # Only its white channels: rounding makes such a white look like a colour when dimmed
+            channels = attributes.get(ATTR_RGBWW_COLOR) if mode == ColorMode.RGBWW else None
+            white = _mixed_white(*color, white=bool(channels) and not any(channels[:3]))
             if white is not None:
                 warmest, coldest = MIXED_WHITE
                 return {"color_temp": _fraction(white - warmest, coldest - warmest)}
