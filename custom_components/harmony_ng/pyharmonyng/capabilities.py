@@ -29,6 +29,8 @@ CAP_DEVICE_STATE: Final = "device_state"
 """The device state of API.md 13.5: `GET /api/device-state`, the event, the snapshot key."""
 CAP_DEVICE_STATE_REPORTS: Final = "device_state_reports"
 """Reports of the `ha` state source are accepted (API.md 13.4)."""
+CAP_HA_LIGHT_COLOR: Final = "ha_light_color"
+"""A light's white and colour: the state fields `color_temp` and `hue` (API.md 12.2, 13.4)."""
 
 ALL_CAPABILITIES: Final = frozenset(
     {
@@ -46,5 +48,6 @@ ALL_CAPABILITIES: Final = frozenset(
         CAP_HA_BRIDGE,
         CAP_DEVICE_STATE,
         CAP_DEVICE_STATE_REPORTS,
+        CAP_HA_LIGHT_COLOR,
     }
 )

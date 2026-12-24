@@ -20,7 +20,15 @@ from typing import Any, Final, Self
 
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.components.light import brightness_supported
+from homeassistant.components.light import (
+    ATTR_COLOR_TEMP_KELVIN,
+    ATTR_HS_COLOR,
+    ATTR_MAX_COLOR_TEMP_KELVIN,
+    ATTR_MIN_COLOR_TEMP_KELVIN,
+    brightness_supported,
+    color_supported,
+    color_temp_supported,
+)
 from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.const import STATE_OFF, STATE_STANDBY, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
@@ -54,6 +62,9 @@ MAX_TEXT: Final = 63
 MAX_OPTION: Final = 31
 MAX_GROUP: Final = 32
 MAX_KEY: Final = 64
+MAX_KELVIN: Final = 65535
+MIXED_WHITE: Final = (2000, 6500)
+"""The white of a light that has only colours: Home Assistant mixes it from them, any kelvin."""
 MAX_FRAME: Final = MAX_ADMIN_FRAME
 # The catalog's size is measured with the largest message id the listener will use
 SIZE_MSG_ID: Final = 2**31 - 1
@@ -86,6 +97,9 @@ class _Spec:
     any_features: int = 0
     """At least one of these feature bits is needed."""
     brightness: bool = False
+    white: bool = False
+    """The light has a white temperature with a range (`Profile.white`)."""
+    color: bool = False
     sources: bool = False
     state_field: str | None = None
     value_field: str | None = None
@@ -114,6 +128,10 @@ _LIGHT: Final = (
           brightness=True, fixed={"brightness_step_pct": -10}),
     _Spec("brightness", "Brightness", "Brightness", KIND_SLIDER, "action", "turn_on",
           brightness=True, state_field="level", value_field="brightness_pct", scale=100),
+    _Spec("color_temp", "ColorTemperature", "White", KIND_SLIDER, "action", "turn_on",
+          white=True, state_field="color_temp", value_field=ATTR_COLOR_TEMP_KELVIN),
+    _Spec("hue", "Hue", "Color", KIND_SLIDER, "action", "turn_on",
+          color=True, state_field="hue", value_field=ATTR_HS_COLOR),
 )  # fmt: skip
 
 _FAN: Final = (
@@ -175,6 +193,21 @@ _SPECS: Final[Mapping[str, tuple[_Spec, ...]]] = {
 _RUN_SERVICE: Final = {"scene": "turn_on", "script": "turn_on", "button": "press"}
 
 
+def kelvin_range(value: Any) -> tuple[int, int] | None:
+    """Return `value` as a range the Hub takes (12.2 `range`), None when it is none.
+
+    Two numbers from 1 to 65535, the lower (warmer) one first.
+    """
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        return None
+    if any(isinstance(end, bool) or not isinstance(end, int | float) for end in value):
+        return None
+    if not 1 <= value[0] <= MAX_KELVIN or not 1 <= value[1] <= MAX_KELVIN:
+        return None
+    warmest, coldest = round(value[0]), round(value[1])
+    return (warmest, coldest) if warmest < coldest else None
+
+
 @dataclass(frozen=True, slots=True)
 class Profile:
     """What an entity offers, as the registry last showed it while the entity was available."""
@@ -182,16 +215,32 @@ class Profile:
     features: int = 0
     brightness: bool = False
     sources: tuple[str, ...] = ()
+    white: tuple[int, int] | None = None
+    """The range of a light's white in kelvin, the warmest first; `MIXED_WHITE` without its own."""
+    color: bool = False
 
     @classmethod
     def from_entry(cls, entry: er.RegistryEntry) -> Self:
         """Read the profile from the registry entry."""
         capabilities = entry.capabilities or {}
         sources = capabilities.get("source_list") or ()
+        modes = capabilities.get("supported_color_modes")
+        color = color_supported(modes)
+        if color_temp_supported(modes):
+            white = kelvin_range(
+                (
+                    capabilities.get(ATTR_MIN_COLOR_TEMP_KELVIN),
+                    capabilities.get(ATTR_MAX_COLOR_TEMP_KELVIN),
+                )
+            )
+        else:
+            white = MIXED_WHITE if color else None
         return cls(
             features=entry.supported_features or 0,
-            brightness=brightness_supported(capabilities.get("supported_color_modes")),
+            brightness=brightness_supported(modes),
             sources=tuple(str(source) for source in sources),
+            white=white,
+            color=color,
         )
 
     @classmethod
@@ -201,12 +250,15 @@ class Profile:
             features=int(data.get("features", 0)),
             brightness=bool(data.get("brightness", False)),
             sources=tuple(str(source) for source in data.get("sources", ())),
+            white=kelvin_range(data.get("white")),
+            color=bool(data.get("color", False)),
         )
 
     def to_json(self) -> dict[str, Any]:
         """Return the stored form."""
         return {"features": self.features, "brightness": self.brightness,
-                "sources": list(self.sources)}  # fmt: skip
+                "sources": list(self.sources), "white": self.white and list(self.white),
+                "color": self.color}  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +279,8 @@ class ExportCommand:
     scale: int | None = None
     toggle_attribute: str | None = None
     fixed: Mapping[str, Any] = field(default_factory=dict)
+    kelvin: tuple[int, int] | None = None
+    """The range a light's white goes over, from 0 to 1."""
 
     def to_json(self) -> dict[str, Any]:
         """Return the command as the catalog sends it (12.2)."""
@@ -241,6 +295,8 @@ class ExportCommand:
             data["options"] = list(self.options)
         if self.state_field is not None:
             data["stateField"] = self.state_field
+        if self.kelvin is not None:
+            data["range"] = list(self.kelvin)
         return data
 
     def service_data(self, value: Any, state: State | None) -> dict[str, Any]:
@@ -258,7 +314,13 @@ class ExportCommand:
                 raise CommandError("value out of range")
             if not 0 <= value <= 1:
                 raise CommandError("value out of range")
-            data[self.value_field] = round(value * self.scale) if self.scale else float(value)
+            if self.kelvin is not None:
+                warmest, coldest = self.kelvin
+                data[self.value_field] = round(warmest + (coldest - warmest) * value)
+            elif self.value_field == ATTR_HS_COLOR:
+                data[self.value_field] = [round(value * 360, 1), 100]
+            else:
+                data[self.value_field] = round(value * self.scale) if self.scale else float(value)
         elif self.kind == KIND_SELECT:
             if not isinstance(value, str) or value not in self.options:
                 raise CommandError("value out of range")
@@ -426,8 +488,10 @@ def _commands(
     entity_id: str,
     profile: Profile,
     stored: Mapping[str, str],
+    *,
+    light_color: bool,
 ) -> list[ExportCommand]:
-    """Return an entity's commands: the domain's that its profile offers."""
+    """Return an entity's commands: the domain's that its profile offers and the Hub takes."""
     commands = []
     for spec in _SPECS[domain]:
         if spec.features and (profile.features & spec.features) != spec.features:
@@ -435,6 +499,10 @@ def _commands(
         if spec.any_features and not profile.features & spec.any_features:
             continue
         if spec.brightness and not profile.brightness:
+            continue
+        if spec.white and not (light_color and profile.white):
+            continue
+        if spec.color and not (light_color and profile.color):
             continue
         options: tuple[str, ...] = ()
         if spec.sources:
@@ -457,6 +525,7 @@ def _commands(
                 scale=spec.scale,
                 toggle_attribute=spec.toggle_attribute,
                 fixed=spec.fixed,
+                kelvin=profile.white if spec.white else None,
             )
         )
     return commands
@@ -496,6 +565,7 @@ def build_catalog(
     names: Mapping[str, Mapping[str, str]],
     profiles: Mapping[str, Profile],
     report_state: bool = False,
+    light_color: bool = False,
     hub_devices: Iterable[Device] = (),
 ) -> Catalog:
     """Build the catalog of the exported entities.
@@ -511,6 +581,8 @@ def build_catalog(
             reliable (`reliable`).
         report_state: the Hub takes state reports (`device_state_reports`): each
             per-entity device says it will report (`state: true`, 12.2).
+        light_color: the Hub takes a light's white and colour (`ha_light_color`); one
+            without refuses the whole catalog for their `stateField`.
         hub_devices: every device of the Hub, plain and `HomeAssistant`. A name may not
             equal another Hub device's name or id (12.2), so those are taken: a device
             gets the area or a number instead, and the Hub never refuses the catalog for
@@ -544,7 +616,13 @@ def build_catalog(
         if stored is not None and not reliable(hass.states.get(entry.entity_id)):
             profile = stored
         used_profiles[entry.id] = profile
-        commands = _commands(entry.domain, entry.entity_id, profile, names.get(entry.id, {}))
+        commands = _commands(
+            entry.domain,
+            entry.entity_id,
+            profile,
+            names.get(entry.id, {}),
+            light_color=light_color,
+        )
         if not commands:
             left_out.append(LeftOut(entry.entity_id, "offers no command"))
             continue

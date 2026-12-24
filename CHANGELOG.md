@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export to Harmony-NG: a light's white and colour. A light with a colour temperature gets a
+  White slider, from its warmest to its coldest, and one with colours a Color slider, all hues at
+  full saturation. A light with only colours, such as an RGB strip, gets the White slider too, from
+  2000 to 6500 K: Home Assistant mixes that white from its colours. The state reports tell the Hub
+  which of the two the light shows, and its value. Both need firmware with the capability
+  `ha_light_color`; an older Hub gets the same export as before.
+
 ### Changed
 
 - The integration is named Harmony-NG, as the project is, in HACS, on Home Assistant's

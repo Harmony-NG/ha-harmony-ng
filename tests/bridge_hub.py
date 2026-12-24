@@ -39,6 +39,8 @@ NOT_CONNECTED = {"code": 503, "error": "Home Assistant not connected"}
 KINDS = {"button", "switch", "slider", "select"}
 CLASSES = {"power_on", "power_off", "power_toggle", "input", "wake", "toggle", "step", "action"}
 STATE_FIELDS = {"power", "muted", "level", "volume", "input"}
+# With the capability ha_light_color
+LIGHT_FIELDS = {"color_temp", "hue"}
 KEY = re.compile(r"[A-Za-z0-9._:\-]{1,64}")
 GROUP = re.compile(r"[A-Za-z0-9._:\-]{1,32}")
 INSTANCE = re.compile(r"[0-9a-f]{32}")
@@ -88,8 +90,9 @@ def _entry_error(item: Mapping[str, Any]) -> str | None:
             return "input must be UTF-8 text without control characters"
     if not _unit(item.get("volume")):
         return "volume must be from 0 to 1, or null"
-    if not _unit(item.get("level")):
-        return "level must be from 0 to 1, or null"
+    for name in ("level", "color_temp", "hue"):
+        if not _unit(item.get(name)):
+            return f"{name} must be from 0 to 1, or null"
     if item.get("muted") is not None and not isinstance(item["muted"], bool):
         return "muted must be true, false or null"
     if item.get("playing") is not None and item["playing"] not in PLAYING:
@@ -115,8 +118,11 @@ def _text(value: Any, what: str, *, limit: int = 63, nullable: bool = False) -> 
 class FakeBridgeHub(FakeHub):
     """The fake Hub of the library tests, with the bridge of section 12 on top."""
 
-    def __init__(self, *, capability: bool = True, reports: bool = True) -> None:
+    def __init__(
+        self, *, capability: bool = True, reports: bool = True, light_color: bool = True
+    ) -> None:
         super().__init__()
+        self.light_color = light_color
         self.capability = capability
         # 13.4: the capabilities device_state and device_state_reports
         self.reports_capability = reports
@@ -178,10 +184,12 @@ class FakeBridgeHub(FakeHub):
         caps = [
             c
             for c in hub.get("capabilities", [])
-            if c not in ("ha_bridge", "device_state", "device_state_reports")
+            if c not in ("ha_bridge", "device_state", "device_state_reports", "ha_light_color")
         ]
         if self.capability:
             caps.append("ha_bridge")
+            if self.light_color:
+                caps.append("ha_light_color")
         if self.reports_capability:
             caps.extend(("device_state", "device_state_reports"))
         hub["capabilities"] = caps
@@ -653,8 +661,20 @@ class FakeBridgeHub(FakeHub):
                 raise CatalogError(400, f"{key}/{ckey}: options only for select")
             if "class" in command and command["class"] not in CLASSES:
                 raise CatalogError(400, f"{key}/{ckey}: class {command['class']!r}")
-            if "stateField" in command and command["stateField"] not in STATE_FIELDS:
+            fields = STATE_FIELDS | LIGHT_FIELDS if self.light_color else STATE_FIELDS
+            if "stateField" in command and command["stateField"] not in fields:
                 raise CatalogError(400, f"{key}/{ckey}: stateField {command['stateField']!r}")
+            if self.light_color and "range" in command:
+                if kind != "slider" or command.get("stateField") != "color_temp":
+                    raise CatalogError(400, f"{key}/{ckey}: range only for color_temp")
+                ends = command["range"]
+                if (
+                    not isinstance(ends, list)
+                    or len(ends) != 2
+                    or not all(type(end) is int and 1 <= end <= 65535 for end in ends)
+                    or ends[0] >= ends[1]
+                ):
+                    raise CatalogError(400, f"{key}/{ckey}: range {ends!r}")
 
     def _changes(self, name: str, devices: list[dict[str, Any]]) -> bool:
         """12.2 `changed`: compared by key, order of entries not counted, kept names not counted."""
@@ -773,6 +793,7 @@ def _normal(device: Mapping[str, Any], names: Mapping[str, str]) -> Any:
                 tuple(c.get("options") or ()),
                 c.get("class"),
                 c.get("stateField"),
+                tuple(c.get("range") or ()),
             )
             for c in device["commands"]
         ],

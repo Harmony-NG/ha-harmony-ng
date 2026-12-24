@@ -38,6 +38,7 @@ from .export import MAX_FRAME, Catalog, CommandError, LeftOut, Profile, build_ca
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
     CAP_HA_BRIDGE,
+    CAP_HA_LIGHT_COLOR,
     Device,
     HaBridgeStatus,
     HarmonyNgError,
@@ -328,6 +329,7 @@ class HaBridge:
             names=self._names,
             profiles=self._profiles,
             report_state=CAP_DEVICE_STATE_REPORTS in self.transport.capabilities,
+            light_color=CAP_HA_LIGHT_COLOR in self.transport.capabilities,
             hub_devices=self._hub_devices() if hub_devices is None else hub_devices,
         )
 
