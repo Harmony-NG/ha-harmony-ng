@@ -45,6 +45,7 @@ from .transport import HarmonyNgTransport
 
 ATTR_LAST_ACTIVITY = "last_activity"
 ATTR_ACTIVITY_STARTING = "activity_starting"
+ATTR_ACTIVITY_TARGET = "activity_target"
 ATTR_ACTIVITY_QUEUED = "activity_queued"
 ATTR_DEVICES_LIST = "devices_list"
 ATTR_COMMANDS = "commands"
@@ -148,19 +149,18 @@ class HarmonyNgRemote(HarmonyNgEntity, RemoteEntity):
                 state.activity_name(state.last_activity_id) if state.last_activity_id else None
             ),
             ATTR_ACTIVITY_STARTING: state.activity.state is ActivityStatus.STARTING,
-            ATTR_ACTIVITY_QUEUED: self._queued_activity(),
+            ATTR_ACTIVITY_TARGET: self._requested_activity(state.activity.target_id),
+            ATTR_ACTIVITY_QUEUED: self._requested_activity(state.activity.queued),
             ATTR_DEVICES_LIST: [device.name for device in state.inventory.devices],
         }
 
-    def _queued_activity(self) -> str | None:
-        """Return the activity the Hub starts when the running transition completes."""
-        state = self.state_data
-        queued = state.activity.queued
-        if queued is None:
+    def _requested_activity(self, activity_id: str | None) -> str | None:
+        """Return the name of an activity the Hub goes to, PowerOff for a power off."""
+        if activity_id is None:
             return None
-        if queued == POWER_OFF_ACTIVITY_ID:
+        if activity_id == POWER_OFF_ACTIVITY_ID:
             return POWER_OFF_LABEL
-        return state.activity_name(queued) or queued
+        return self.state_data.activity_name(activity_id) or activity_id
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Start the given activity, else the default one from the options."""

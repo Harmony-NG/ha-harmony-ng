@@ -278,6 +278,9 @@ class ActivityState:
     # The request waiting behind the running transition ("-1" is power off); None when
     # there is none or the firmware does not queue requests
     queued: str | None = None
+    # The activity the running transition goes to ("-1" is power off), while `activity_id` is
+    # still the one before it; None when no transition runs or the firmware does not tell it
+    target_id: str | None = None
 
     @classmethod
     def from_json(cls, data: JsonDict) -> Self:
@@ -288,6 +291,7 @@ class ActivityState:
             busy=_bool(data, "busy"),
             sending=_bool(data, "sending"),
             queued=_opt_str(data, "queued"),
+            target_id=_opt_str(data, "target"),
         )
 
     @property

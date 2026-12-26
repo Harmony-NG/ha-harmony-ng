@@ -30,9 +30,11 @@ no longer speak the Logitech protocol.
 
 - One `remote` entity per Hub with the attributes and services of the core Harmony integration, so
   existing automations port with a change of entity id: `remote.turn_on` with an activity,
-  `remote.turn_off`, `remote.send_command` with device, repeats, delay and hold. Its
-  `activity_queued` attribute names the activity the Hub starts next when one was asked for
-  during an activity change.
+  `remote.turn_off`, `remote.send_command` with device, repeats, delay and hold. While the Hub
+  switches activities, its `activity_target` attribute names the one it goes to, `PowerOff` for a
+  power off; `current_activity` is still the one before it. It needs firmware with the capability
+  `activity_target` and is empty on older firmware. The `activity_queued` attribute names the
+  activity the Hub starts next when one was asked for during an activity change.
 - Activity select and one button per activity, activity state, firmware and last-boot sensors,
   a busy indicator.
 - A Sleep timer sensor: when the Hub's activity sleep timer powers the running activity off

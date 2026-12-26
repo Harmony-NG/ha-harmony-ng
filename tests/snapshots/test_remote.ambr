@@ -45,6 +45,7 @@
       ]),
       'activity_queued': None,
       'activity_starting': False,
+      'activity_target': None,
       <RemoteEntityStateAttribute.CURRENT_ACTIVITY: 'current_activity'>: 'PowerOff',
       'devices_list': list([
         'LG OLED TV',
