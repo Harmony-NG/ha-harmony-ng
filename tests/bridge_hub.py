@@ -41,6 +41,8 @@ CLASSES = {"power_on", "power_off", "power_toggle", "input", "wake", "toggle", "
 STATE_FIELDS = {"power", "muted", "level", "volume", "input"}
 # With the capability ha_light_color
 LIGHT_FIELDS = {"color_temp", "hue"}
+# With the capability ha_climate, for a select only
+CLIMATE_FIELDS = {"mode", "fan_mode"}
 KEY = re.compile(r"[A-Za-z0-9._:\-]{1,64}")
 GROUP = re.compile(r"[A-Za-z0-9._:\-]{1,32}")
 INSTANCE = re.compile(r"[0-9a-f]{32}")
@@ -76,6 +78,27 @@ def _unit(value: Any) -> bool:
     )
 
 
+def _number(value: Any) -> bool:
+    """Return whether `value` is a JSON number."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _climate_range_error(command: Mapping[str, Any]) -> str | None:
+    """Return why a slider's range in degrees is refused (check_cmd_fields), or None."""
+    ends, step = command["range"], command.get("step")
+    if (
+        not isinstance(ends, list)
+        or len(ends) != 2
+        or not all(_number(end) and -999 <= end <= 9999 for end in ends)
+        or ends[0] >= ends[1]
+    ):
+        return f"range {ends!r}"
+    width = ends[1] - ends[0]
+    if not _number(step) or not width / 1000 <= step <= width:
+        return f"step {step!r}"
+    return None
+
+
 def _entry_error(item: Mapping[str, Any]) -> str | None:
     """Return why one entry's values are refused (parse_entry_values), None when they are not."""
     if not isinstance(item.get("available"), bool):
@@ -93,6 +116,17 @@ def _entry_error(item: Mapping[str, Any]) -> str | None:
     for name in ("level", "color_temp", "hue"):
         if not _unit(item.get(name)):
             return f"{name} must be from 0 to 1, or null"
+    for name in ("mode", "fan_mode"):
+        value = item.get(name)
+        if value is not None and (
+            not isinstance(value, str)
+            or not 1 <= len(value.encode(errors="replace")) <= 31
+            or REPORT_TEXT.search(value)
+        ):
+            return f"{name} must be UTF-8 text of 1 to 31 bytes without control characters, or null"
+    value = item.get("temperature")
+    if value is not None and not (_number(value) and -999 <= value <= 9999):
+        return "temperature must be a number from -999 to 9999, or null"
     if item.get("muted") is not None and not isinstance(item["muted"], bool):
         return "muted must be true, false or null"
     if item.get("playing") is not None and item["playing"] not in PLAYING:
@@ -119,10 +153,16 @@ class FakeBridgeHub(FakeHub):
     """The fake Hub of the library tests, with the bridge of section 12 on top."""
 
     def __init__(
-        self, *, capability: bool = True, reports: bool = True, light_color: bool = True
+        self,
+        *,
+        capability: bool = True,
+        reports: bool = True,
+        light_color: bool = True,
+        climate: bool = True,
     ) -> None:
         super().__init__()
         self.light_color = light_color
+        self.climate = climate
         self.capability = capability
         # 13.4: the capabilities device_state and device_state_reports
         self.reports_capability = reports
@@ -184,12 +224,21 @@ class FakeBridgeHub(FakeHub):
         caps = [
             c
             for c in hub.get("capabilities", [])
-            if c not in ("ha_bridge", "device_state", "device_state_reports", "ha_light_color")
+            if c
+            not in (
+                "ha_bridge",
+                "device_state",
+                "device_state_reports",
+                "ha_light_color",
+                "ha_climate",
+            )
         ]
         if self.capability:
             caps.append("ha_bridge")
             if self.light_color:
                 caps.append("ha_light_color")
+            if self.climate:
+                caps.append("ha_climate")
         if self.reports_capability:
             caps.extend(("device_state", "device_state_reports"))
         hub["capabilities"] = caps
@@ -662,9 +711,23 @@ class FakeBridgeHub(FakeHub):
             if "class" in command and command["class"] not in CLASSES:
                 raise CatalogError(400, f"{key}/{ckey}: class {command['class']!r}")
             fields = STATE_FIELDS | LIGHT_FIELDS if self.light_color else STATE_FIELDS
+            if self.climate and kind == "select":
+                fields = fields | CLIMATE_FIELDS
             if "stateField" in command and command["stateField"] not in fields:
                 raise CatalogError(400, f"{key}/{ckey}: stateField {command['stateField']!r}")
-            if self.light_color and "range" in command:
+            if self.climate and ("step" in command or "unit" in command):
+                if (
+                    kind != "slider"
+                    or command.get("stateField") != "level"
+                    or not {"range", "step", "unit"} <= set(command)
+                ):
+                    raise CatalogError(
+                        400, f"{key}/{ckey}: step and unit only with the range of a level slider"
+                    )
+                if error := _climate_range_error(command):
+                    raise CatalogError(400, f"{key}/{ckey}: {error}")
+                _text(command["unit"], f"{key}/{ckey}: unit", limit=15)
+            elif self.light_color and "range" in command:
                 if kind != "slider" or command.get("stateField") != "color_temp":
                     raise CatalogError(400, f"{key}/{ckey}: range only for color_temp")
                 ends = command["range"]
@@ -794,6 +857,8 @@ def _normal(device: Mapping[str, Any], names: Mapping[str, str]) -> Any:
                 c.get("class"),
                 c.get("stateField"),
                 tuple(c.get("range") or ()),
+                c.get("step"),
+                c.get("unit"),
             )
             for c in device["commands"]
         ],

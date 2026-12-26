@@ -10,25 +10,30 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.harmony_ng.const import DOMAIN
 from custom_components.harmony_ng.export import (
     MAX_FRAME,
+    Climate,
     CommandError,
     Profile,
     _options,
     build_catalog,
     clean_text,
+    degrees_range,
     grouped_key,
     kelvin_range,
     reliable,
 )
 from custom_components.harmony_ng.pyharmonyng import Device
+from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from .pyharmonyng.conftest import load_json
 
 INSTANCE = "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f"
+CF = ClimateEntityFeature
 MP = MediaPlayerEntityFeature
 TV_FEATURES = (
     MP.TURN_ON
@@ -82,6 +87,7 @@ def build(hass: HomeAssistant, *entries: er.RegistryEntry, **kwargs: Any):
         names=kwargs.get("names", {}),
         profiles=kwargs.get("profiles", {}),
         light_color=kwargs.get("light_color", False),
+        climate=kwargs.get("climate", True),
         hub_devices=kwargs.get("hub_devices", ()),
     )
 
@@ -255,6 +261,333 @@ async def test_a_white_without_a_range(hass: HomeAssistant) -> None:
 def test_kelvin_range(value: Any, expected: tuple[int, int] | None) -> None:
     """12.2 `range`: two whole numbers from 1 to 65535, the lower one first."""
     assert kelvin_range(value) == expected
+
+
+AC = CF.TARGET_TEMPERATURE | CF.FAN_MODE | CF.TURN_ON | CF.TURN_OFF
+
+
+def climate_offer(**kwargs: Any) -> dict[str, Any]:
+    """Return an air conditioner's capabilities as the registry keeps them."""
+    return {
+        "hvac_modes": ["off", "heat_cool", "cool", "heat", "fan_only", "dry"],
+        "min_temp": 17,
+        "max_temp": 30,
+        "target_temp_step": 1.0,
+        "fan_modes": ["auto", "low", "Turbo"],
+        **kwargs,
+    }
+
+
+async def test_an_air_conditioner(hass: HomeAssistant) -> None:
+    """12.2: the target with its range, step and unit, the modes and the fan's speeds."""
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer(), state="cool")
+    (device,) = build(hass, entity).devices
+    assert device.group == "climate"
+    sent = device.to_json()["commands"]
+    assert sent[:3] == [
+        {
+            "key": "temperature",
+            "name": "Temperature",
+            "label": "Temperature",
+            "kind": "slider",
+            "class": "action",
+            "stateField": "level",
+            "range": [17, 30],
+            "step": 1,
+            "unit": "°C",
+        },
+        {
+            "key": "mode",
+            "name": "Mode",
+            "label": "Mode",
+            "kind": "select",
+            "class": "action",
+            "stateField": "mode",
+            # In an order of the integration's: each entity lists its modes in its own
+            "options": ["Off", "Heat", "Cool", "Heat/Cool", "Dry", "Fan only"],
+        },
+        {
+            "key": "fan_mode",
+            "name": "FanMode",
+            "label": "Fan",
+            "kind": "select",
+            "class": "action",
+            "stateField": "fan_mode",
+            "options": ["auto", "low", "Turbo"],
+        },
+    ]
+    assert [command["key"] for command in sent[3:]] == ["toggle", "on", "off"]
+
+
+async def test_a_hub_that_takes_no_climate(hass: HomeAssistant) -> None:
+    """One field it does not know and it refuses the whole catalog: the entity is left out."""
+    light = add(hass, "light.desk")
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer())
+    catalog = build(hass, entity, light, climate=False)
+    assert [device.key for device in catalog.devices] == [light.id]
+    assert [(o.entity, o.reason) for o in catalog.left_out] == [
+        ("climate.ac", "needs newer firmware on the Hub")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("features", "offer", "keys"),
+    [
+        # A fridge: always in the same mode, no on and off
+        (CF.TARGET_TEMPERATURE, {"hvac_modes": ["auto"]}, ["temperature"]),
+        # A thermostat with a low and a high target only
+        (CF.TARGET_TEMPERATURE_RANGE, {}, ["mode"]),
+        # A range the Hub would refuse
+        (CF.TARGET_TEMPERATURE, {"min_temp": 30}, ["mode"]),
+        (CF.TARGET_TEMPERATURE, {"max_temp": None}, ["mode"]),
+        # Nothing to choose from
+        (CF.FAN_MODE, {"fan_modes": None}, ["mode"]),
+        (CF.FAN_MODE, {"fan_modes": ["auto"]}, ["mode"]),
+        (CF.FAN_MODE, {"fan_modes": ["auto", "on"], "hvac_modes": None}, ["fan_mode"]),
+        (CF.TURN_ON | CF.TURN_OFF, {}, ["mode", "toggle", "on", "off"]),
+        (0, {"hvac_modes": []}, []),
+    ],
+)
+async def test_what_a_climate_entity_offers(
+    hass: HomeAssistant, features: int, offer: dict[str, Any], keys: list[str]
+) -> None:
+    entity = add(
+        hass, "climate.a", features=features, capabilities=climate_offer(**offer), state="auto"
+    )
+    catalog = build(hass, entity)
+    assert [c.key for device in catalog.devices for c in device.commands] == keys
+    assert [o.reason for o in catalog.left_out] == ([] if keys else ["offers no command"])
+
+
+@pytest.mark.parametrize(
+    ("step", "unit", "ends", "expected"),
+    [
+        (0.1, "°C", (15, 32), 0.5),
+        (0.2, "°C", (15, 32), 0.6),
+        (0.3, "°C", (15, 32), 0.6),
+        (0.5, "°C", (15, 32), 0.5),
+        (1.0, "°C", (15, 32), 1),
+        (2, "°C", (15, 32), 2),
+        # None: as Home Assistant's dashboards
+        (None, "°C", (15, 32), 0.5),
+        (None, "°F", (59, 90), 1),
+        # Home Assistant shows whole degrees Fahrenheit, and passes a step in Celsius on as it is
+        (0.5, "°F", (59, 90), 1),
+        (0.1, "°F", (59, 90), 1),
+        (2, "°F", (59, 90), 2),
+        (0, "°C", (15, 32), 0.5),
+        (True, "°C", (15, 32), 0.5),
+        (float("nan"), "°C", (15, 32), 0.5),
+        # No more steps than a remote can tell apart, no step longer than the range
+        (0.5, "°C", (0, 1000), 2),
+        # 0.54 / 0.06 comes out just above 9 in floating point: still nine of them, not ten
+        (0.06, "°C", (0, 270), 0.54),
+        (5, "°C", (5, 8), 3),
+    ],
+)
+def test_the_step_of_a_temperature(
+    step: Any, unit: str, ends: tuple[int, int], expected: float
+) -> None:
+    """The entity's own step, or the least multiple of it that a remote changes it by."""
+    offer = {
+        "min_temp": ends[0],
+        "max_temp": ends[1],
+        "target_temp_step": step,
+        "temperature_unit": unit,
+    }
+    assert Climate.from_json(offer).export_step == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ((15, 32), (15, 32)),
+        ([7.0, 35.0], (7, 35)),
+        ((-23, -15), (-23, -15)),
+        ((4.499999, 30.55), (4.5, 30.55)),
+        ((32, 15), None),
+        ((15, 15.001), None),
+        ((-1000, 15), None),
+        ((15, 10000), None),
+        ((15, None), None),
+        ((True, 15), None),
+        (("15", "32"), None),
+        ((15,), None),
+        ((float("nan"), 15), None),
+        ((15, float("inf")), None),
+        (None, None),
+    ],
+)
+def test_degrees_range(value: Any, expected: tuple[float, float] | None) -> None:
+    """12.2 `range` of a temperature: two numbers from -999 to 9999, the lower one first."""
+    assert degrees_range(value) == expected
+
+
+async def test_climate_service_data(hass: HomeAssistant) -> None:
+    """A slider's value goes to a step of its range, an option to what it is in Home Assistant."""
+    offer = climate_offer(min_temp=15, max_temp=32, target_temp_step=0.1)
+    entity = add(hass, "climate.ac", features=AC, capabilities=offer, state="heat")
+    (device,) = build(hass, entity).devices
+    target, mode, fan = (device.command(key) for key in ("temperature", "mode", "fan_mode"))
+    assert target is not None and mode is not None and fan is not None
+    # As a remote sends them: thousandths of the range
+    for value, degrees in ((0, 15), (0.382, 21.5), (0.353, 21), (0.37, 21.5), (1, 32)):
+        assert target.service_data(value, None) == {
+            "entity_id": "climate.ac",
+            "temperature": degrees,
+        }
+    for bad in (1.01, -0.1, True, "0.5", None):
+        with pytest.raises(CommandError, match="value out of range"):
+            target.service_data(bad, None)
+    assert mode.service_data("Heat/Cool", None) == {
+        "entity_id": "climate.ac",
+        "hvac_mode": "heat_cool",
+    }
+    assert fan.service_data("Turbo", None) == {"entity_id": "climate.ac", "fan_mode": "Turbo"}
+    for command, bad in ((mode, "heat_cool"), (mode, "Auto"), (fan, "turbo")):
+        with pytest.raises(CommandError, match="value out of range"):
+            command.service_data(bad, None)
+
+
+@pytest.mark.parametrize(("low", "high", "step"), [(15, 32, 0.5), (3, 60, 0.5), (-23, -15, 1)])
+async def test_every_step_comes_back(
+    hass: HomeAssistant, low: float, high: float, step: float
+) -> None:
+    """Each step of the range, in thousandths as a remote sends it, is that very temperature."""
+    offer = climate_offer(min_temp=low, max_temp=high, target_temp_step=step)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    for number in range(int((high - low) / step) + 1):
+        degrees = low + number * step
+        value = round((degrees - low) / (high - low) * 1000) / 1000
+        assert target.service_data(value, None)["temperature"] == degrees
+
+
+@pytest.mark.parametrize(("high", "last"), [(30.5, 30), (30.8, 30), (31.5, 31), (31, 31)])
+async def test_a_range_that_is_no_whole_number_of_steps(
+    hass: HomeAssistant, high: float, last: float
+) -> None:
+    """The highest value is the last whole step within the range, not the range's end."""
+    offer = climate_offer(min_temp=16, max_temp=high, target_temp_step=1)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert target.service_data(1, None)["temperature"] == last
+    assert target.service_data(7 / (high - 16), None)["temperature"] == 23
+
+
+async def test_a_last_step_that_comes_out_just_below(hass: HomeAssistant) -> None:
+    """16.8 / 0.6 is just below 28 in floating point: the range's end is a step all the same."""
+    offer = climate_offer(min_temp=16, max_temp=32.8, target_temp_step=0.6)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert target.service_data(1, None)["temperature"] == 32.8
+
+
+async def test_an_offer_that_changes_with_the_mode(hass: HomeAssistant) -> None:
+    """What was offered stays, so the catalog does not change with every mode."""
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer(), state="cool")
+    first = build(hass, entity)
+    er.async_get(hass).async_update_entity(
+        "climate.ac",
+        supported_features=CF.TARGET_TEMPERATURE,
+        capabilities={
+            "hvac_modes": ["off", "auto", "heat"],
+            "min_temp": 10,
+            "max_temp": 28,
+            "target_temp_step": 0.5,
+        },
+    )
+    hass.states.async_set(
+        "climate.ac", "heat", {"min_temp": 10, "max_temp": 28, "temperature_unit": "°C"}
+    )
+    second = build(hass, entity, profiles=first.profiles)
+    (device,) = second.devices
+    target, mode, fan = (device.command(key) for key in ("temperature", "mode", "fan_mode"))
+    assert target is not None and mode is not None and fan is not None
+    assert (target.range, target.step) == ((10, 30), 0.5)
+    assert mode.options == ("Off", "Heat", "Cool", "Heat/Cool", "Auto", "Dry", "Fan only")
+    assert fan.options == ("auto", "low", "Turbo")
+    assert device.command("toggle") is not None
+    # A target outside what the entity takes in this mode goes to its nearest end
+    state = hass.states.get("climate.ac")
+    assert target.service_data(1, state)["temperature"] == 28
+    assert target.service_data(0.5, state)["temperature"] == 20
+    cool = State("climate.ac", "cool", {"min_temp": 17, "max_temp": 30, "temperature_unit": "°C"})
+    assert target.service_data(0, cool)["temperature"] == 17
+    # Back in the first mode: nothing changes, and nothing is lost over a restart
+    er.async_get(hass).async_update_entity(
+        "climate.ac", supported_features=AC, capabilities=climate_offer()
+    )
+    stored = {key: Profile.from_json(profile.to_json()) for key, profile in second.profiles.items()}
+    assert stored == second.profiles
+    assert build(hass, entity, profiles=stored).to_json() == second.to_json()
+    # Not there: as stored
+    er.async_get(hass).async_update_entity("climate.ac", supported_features=0, capabilities=None)
+    hass.states.async_set("climate.ac", "unavailable")
+    assert build(hass, entity, profiles=stored).to_json() == second.to_json()
+
+
+async def test_fan_modes_that_got_other_names(hass: HomeAssistant) -> None:
+    """Those offered now all have a place among the 16; the oldest of the others give theirs."""
+    old, new = ([f"{name}{n}" for n in range(9)] for name in ("Speed ", "speed_"))
+    entity = add(
+        hass, "climate.ac", features=AC, capabilities=climate_offer(fan_modes=old), state="cool"
+    )
+    first = build(hass, entity)
+    er.async_get(hass).async_update_entity("climate.ac", capabilities=climate_offer(fan_modes=new))
+    second = build(hass, entity, profiles=first.profiles)
+    fan = second.devices[0].command("fan_mode")
+    assert fan is not None
+    assert fan.options == (*old[2:], *new)
+    assert build(hass, entity, profiles=second.profiles).to_json() == second.to_json()
+
+
+async def test_a_mode_without_a_target(hass: HomeAssistant) -> None:
+    """An offer without a range keeps the one it had, and the other way round."""
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer(), state="cool")
+    first = build(hass, entity)
+    none = climate_offer(min_temp=None, max_temp=None, target_temp_step=None)
+    er.async_get(hass).async_update_entity("climate.ac", capabilities=none)
+    second = build(hass, entity, profiles=first.profiles)
+    assert second.to_json() == first.to_json()
+    empty = {entity.id: Profile(climate=Climate())}
+    er.async_get(hass).async_update_entity("climate.ac", capabilities=climate_offer())
+    assert build(hass, entity, profiles=empty).to_json() == first.to_json()
+    # A profile stored before the climate entities (none is, but it would do no harm)
+    old = {entity.id: Profile.from_json({"features": 0})}
+    assert build(hass, entity, profiles=old).to_json() == first.to_json()
+
+
+async def test_the_unit_of_the_temperatures(hass: HomeAssistant) -> None:
+    """The unit the entity wrote its range in; ranges in two units are never joined."""
+    entity = add(hass, "climate.ac", features=AC, capabilities=climate_offer(), state=None)
+    hass.states.async_set("climate.ac", "cool", {"temperature_unit": "°C"})
+    first = build(hass, entity)
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    # Not written again yet: its range is still in the old unit
+    assert build(hass, entity, profiles=first.profiles).to_json() == first.to_json()
+    er.async_get(hass).async_update_entity(
+        "climate.ac", capabilities=climate_offer(min_temp=63, max_temp=86)
+    )
+    limits = {"min_temp": 63, "max_temp": 86, "temperature_unit": "°F"}
+    hass.states.async_set("climate.ac", "cool", limits)
+    (device,) = build(hass, entity, profiles=first.profiles).devices
+    target = device.command("temperature")
+    assert target is not None
+    assert (target.range, target.step, target.unit) == ((63, 86), 1, "°F")
+    # A catalog in the old unit is not held to limits in the new one; the bridge refuses the
+    # command (test_a_temperature_in_the_old_unit)
+    old = first.devices[0].command("temperature")
+    assert old is not None
+    assert old.service_data(0, hass.states.get("climate.ac"))["temperature"] == 17
+    # Without a state to tell it, Home Assistant's own unit
+    hass.states.async_remove("climate.ac")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert target.unit == "°F"
 
 
 async def test_commands_follow_the_profile(hass: HomeAssistant) -> None:

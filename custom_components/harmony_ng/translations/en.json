@@ -81,7 +81,7 @@
       },
       "export": {
         "title": "Export to Harmony-NG",
-        "description": "Choose the Home Assistant entities the Hub gets as devices. Their commands can then be bound to remote keys and screen buttons, and be activity steps. Lights, switches, fans, covers and media players each become one Hub device; the scenes, scripts and buttons of an area become one device together, named Actions and the area. Remove an entity here to take it out of the Hub. Before anything is sent, the next step shows what the Hub will get.",
+        "description": "Choose the Home Assistant entities the Hub gets as devices. Their commands can then be bound to remote keys and screen buttons, and be activity steps. Lights, switches, fans, covers, media players, and thermostats and air conditioners (if the Hub's firmware takes them) each become one Hub device; the scenes, scripts and buttons of an area become one device together, named Actions and the area. Remove an entity here to take it out of the Hub. Before anything is sent, the next step shows what the Hub will get.",
         "data": {
           "export": "Entities"
         },

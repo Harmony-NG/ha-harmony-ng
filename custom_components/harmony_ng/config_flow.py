@@ -50,6 +50,7 @@ from .preview import describe_export
 from .pyharmonyng import (
     CAP_DEVICE_STATE_REPORTS,
     CAP_HA_BRIDGE,
+    CAP_HA_CLIMATE,
     MIN_API_VERSION,
     Device,
     HarmonyNgApiError,
@@ -382,12 +383,21 @@ class HarmonyNgOptionsFlow(OptionsFlowWithReload):
                 for registry_id in entry.options.get(CONF_EXPORT, [])
                 if (entity_id := er.async_resolve_entity_id(registry, registry_id)) is not None
             ]
+        # An older Hub takes no climate entity. One chosen before (the Hub went back to an older
+        # version) stays a choice: the form would refuse it, and the preview says it is left out
+        domains = [
+            domain
+            for domain in EXPORT_DOMAINS
+            if domain != "climate"
+            or runtime.coordinator.data.has(CAP_HA_CLIMATE)
+            or any(entity_id.startswith("climate.") for entity_id in current)
+        ]
         schema = probatio.Schema(
             {
                 # A suggested value, not a default: an emptied field must save no entity
                 probatio.Optional(
                     CONF_EXPORT, description={"suggested_value": current}
-                ): EntitySelector(EntitySelectorConfig(domain=list(EXPORT_DOMAINS), multiple=True))
+                ): EntitySelector(EntitySelectorConfig(domain=domains, multiple=True))
             }
         )
         return self.async_show_form(
@@ -530,6 +540,7 @@ class HarmonyNgOptionsFlow(OptionsFlowWithReload):
 # The entities whose state the reporter maps (report.state_entry); anything with on and off
 STATE_DOMAINS: Final = (
     "binary_sensor",
+    "climate",
     "cover",
     "fan",
     "input_boolean",

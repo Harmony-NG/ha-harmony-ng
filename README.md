@@ -132,14 +132,22 @@ follows section 12 of the Harmony-NG API: the Hub sends each command back to Hom
 which runs it as a service call. The Harmony-NG guide covers the Hub's side:
 [Home Assistant devices on the Hub](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge).
 
-- A light, switch, input boolean, fan, cover or media player becomes one Hub device, with the
-  commands it supports: power on, off and toggle, steps such as Brightness + or Volume +, a
-  slider for brightness, speed, position or volume, and the media player's sources as one
-  Input command. A light also gets a White slider (warm to cold) and a Color slider (all hues,
-  at full saturation), each when it has them and the Hub's firmware takes them. On a light with
-  only colours, such as an RGB strip, Home Assistant mixes the white from them. The scenes,
-  scripts and buttons of an area become one device together, named "Actions" and the area's
-  name, such as "Actions Living room".
+- A light, switch, input boolean, fan, cover, media player or climate entity (a thermostat or an
+  air conditioner) becomes one Hub device, with the commands it supports: power on, off and
+  toggle, steps such as Brightness + or Volume +, a slider for brightness, speed, position or
+  volume, and the media player's sources as one Input command. A light also gets a White slider
+  (warm to cold) and a Color slider (all hues, at full saturation), each when it has them and
+  the Hub's firmware takes them. On a light with only colours, such as an RGB strip, Home
+  Assistant mixes the white from them. A climate entity gets its target Temperature, changed in
+  steps of 0.5 °C or 1 °F or more, and a Mode and a Fan select, if the Hub's firmware takes
+  them; a remote shows the Temperature greyed until its own firmware is updated too. An air
+  conditioner may have other limits or fan speeds in some modes: set it to each of its modes
+  once, then sync the remotes. Do this **before** you put a fixed temperature on a key, a screen
+  button or an activity step: the Hub keeps it as a place between the limits, so with other
+  limits it is another temperature. What an entity once offered stays; to forget it, take the
+  entity out of the export, save, and add it again. Presets, swing, humidity and a low and a high
+  target at once are not exported. The scenes, scripts and buttons of an area become one device
+  together, named "Actions" and the area's name, such as "Actions Living room".
 - A Hub device takes the entity's own name in Home Assistant alone (the name you set on it, or
   the one Home Assistant keeps when you rename its device); an entity without one keeps its
   full name, its device's name first. A name another Hub device already has gets the area, then
@@ -148,8 +156,8 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
 - Before anything is sent, a preview shows what the Hub will get: each device with its area,
   kind and commands, what changes on the Hub (new, renamed and leaving devices), what is left
   out and why (more than 64 devices, more than 24 scenes, scripts and buttons in an area, an
-  entity that is disabled or offers no command), and what the remotes show. Choose Save, or
-  Change the selection to go back.
+  entity that is disabled or offers no command, a climate entity on a Hub whose firmware is too
+  old for it), and what the remotes show. Choose Save, or Change the selection to go back.
 - It needs Harmony-NG 4.0.1 or newer (the `ha_bridge` capability), authentication on, and the
   Personal Access Token of an admin account on this entry. The step says what is missing. It
   also refuses an export too large to send.
@@ -165,8 +173,9 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
 ### Reporting device state to the Hub
 
 On Harmony-NG 4.0.0 or newer (the `device_state_reports` capability), Home Assistant tells the
-Hub whether its devices are on, which input they are on, and for media players the volume, mute,
-playing state and app. The Hub shows it, and its activity engine will use power and input to skip
+Hub whether its devices are on, which input they are on, for media players the volume, mute,
+playing state and app, and for climate entities the target and room temperature, mode and fan
+speed. The Hub shows it, and its activity engine will use power and input to skip
 steps that are already done. The Harmony-NG guide covers the Hub's side:
 [Device state from Home Assistant](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant).
 
