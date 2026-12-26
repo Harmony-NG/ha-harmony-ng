@@ -680,7 +680,8 @@ async def test_modes_gone_through_quickly(hass: HomeAssistant, bridge_hub: FakeB
     assert set(sent["fan_mode"]) == {"auto", "low", "medium", "high"}
     # One that is not there offers nothing new, and an entity id nobody knows neither
     kept = dict(bridge(entry)._profiles)
-    er.async_get(hass).async_update_entity(entity.entity_id, capabilities={"min_temp": 1})
+    offer = {"hvac_modes": ["off", *AC_MODES], "min_temp": 1, "max_temp": 60}
+    er.async_get(hass).async_update_entity(entity.entity_id, capabilities=offer)
     hass.states.async_set(entity.entity_id, "unavailable")
     bridge(entry)._keep_offer(State("climate.nobody", "cool"))
     bridge(entry)._keep_offer(None)
