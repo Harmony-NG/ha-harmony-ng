@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not offer them. A remote shows the Temperature greyed until its own firmware is updated too.
 - Report state to Harmony-NG: a climate entity can tell whether a Hub device is on, for example an
   air conditioner the Hub sends infrared to.
+- The Hub's remote has an `activity_target` attribute: while the Hub starts or stops an activity,
+  the one it goes to, `PowerOff` for a power off. Until the change completes, `current_activity`
+  is the activity before it, so an automation could tell that one starts, but not which. This needs
+  firmware with the capability `activity_target`; on older firmware it stays empty.
 
 ### Changed
 

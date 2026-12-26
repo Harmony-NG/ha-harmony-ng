@@ -104,6 +104,14 @@ def test_activity_state_queued() -> None:
     assert ActivityState.from_json({**frame, "queued": "234567"}).queued == "234567"
 
 
+def test_activity_state_target() -> None:
+    """The activity a transition goes to; absent when none runs and on older firmware."""
+    frame = load_frames("ws_activity_switch")[0]
+    assert ActivityState.from_json(frame).target_id is None
+    assert ActivityState.from_json({**frame, "target": "-1"}).target_id == POWER_OFF_ACTIVITY_ID
+    assert ActivityState.from_json({**frame, "target": "234567"}).target_id == "234567"
+
+
 def test_activity_progress() -> None:
     progress = ActivityProgress.from_json(load_frames("ws_activity_switch")[1])
     assert progress == ActivityProgress(
