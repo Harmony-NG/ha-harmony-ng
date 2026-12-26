@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has. The state reports tell the Hub the target, the room's temperature, the mode and the fan
   speed. This needs firmware with the capability `ha_climate`; for an older Hub the export step
   does not offer them. A remote shows the Temperature greyed until its own firmware is updated too.
+- Export to Harmony-NG: a key can change a slider by a step instead of setting it to a value: a
+  light's brightness and white, a fan's speed, a cover's position, a media player's volume and a
+  thermostat's target. The step is added to the value the entity has at that moment. This needs
+  firmware with the capability `ha_value_by`; an older Hub gets the same export as before.
 - Report state to Harmony-NG: a climate entity can tell whether a Hub device is on, for example an
   air conditioner the Hub sends infrared to.
 
@@ -28,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The integration is named Harmony-NG, as the project is, in HACS, on Home Assistant's
   integrations page and in the setup and options dialogs. The `harmony_ng` domain, entity ids
   and existing config entries stay as they are.
+- Report state to Harmony-NG: what a key of the remote changed is reported after 0.2 seconds
+  instead of 2, so the remote's screen shows the new value sooner. Reports still go at most once
+  a second.
 
 ## [1.0.1] - 2026-12-19
 

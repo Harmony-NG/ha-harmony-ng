@@ -21,7 +21,7 @@ import logging
 from math import dist
 import re
 import time
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE, ATTR_FAN_MODE, HVACMode
 from homeassistant.components.light import (
@@ -43,7 +43,6 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util.color import color_hs_to_RGB, color_temperature_to_hs
 
-from .bridge import HaBridge
 from .const import CONF_STATE_ENTITIES, DOMAIN, ISSUE_STATE_REPORTS_REFUSED
 from .coordinator import HarmonyNgCoordinator
 from .export import (
@@ -64,11 +63,17 @@ from .pyharmonyng import (
     HarmonyNgProtocolError,
 )
 
+if TYPE_CHECKING:
+    from .bridge import HaBridge
+
 _LOGGER = logging.getLogger(__name__)
 
 REPORTER: Final = "ha"
 COALESCE: Final = 2.0
 """Seconds to gather changes into one report (13.4 rule 6)."""
+AFTER_COMMAND: Final = 0.2
+"""The same for the change that follows a command of the Hub: someone holds the remote and waits
+for its screen to show what the key did."""
 HEARTBEAT: Final = 30.0
 """Seconds between reports when nothing changes (13.4 rule 3)."""
 MIN_INTERVAL: Final = 1.0
@@ -478,7 +483,9 @@ class StateReporter:
                 continue
             entry = self._entry(hub_id, source, event.data["new_state"])
             if self._last_entries.get(hub_id) != entry:
-                self._schedule(COALESCE)
+                device = source.device
+                commanded = device is not None and self.bridge.async_take_commanded(device.key)
+                self._schedule(AFTER_COMMAND if commanded else COALESCE)
                 return
 
     @callback

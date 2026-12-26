@@ -27,7 +27,7 @@ from custom_components.harmony_ng.export import ExportDevice
 from custom_components.harmony_ng.pyharmonyng import HarmonyNgConnectionError
 from custom_components.harmony_ng.report import StateReporter, report_text, state_entry
 from homeassistant.const import CONF_HOST, CONF_PORT
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import color as color_util
@@ -1098,6 +1098,68 @@ async def test_only_what_the_hub_sees_is_sent(
     hass.states.async_set("media_player.tv", "paused", attributes)
     await hass.async_block_till_done()
     assert reporter(entry)._due == clock[0] + 2
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_what_a_key_changed_goes_sooner(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """The first change after a command of the Hub is reported at once, the others as usual."""
+    lamp = add(hass, "light.lamp", capabilities={"supported_color_modes": ["brightness"]})
+    hass.states.async_set("light.lamp", "on", {"brightness": 128})
+
+    def show(brightness: int) -> None:
+        hass.states.async_set("light.lamp", "on", {"brightness": brightness})
+
+    during: list[int] = []
+
+    async def turn_on(_call: ServiceCall) -> None:
+        # Most entities show the new value before their call returns
+        for brightness in during:
+            show(brightness)
+        clock[0] += 5
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    entry = await set_up(hass, bridge_hub, exported=(lamp,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+
+    async def due_after(*changes: int, press: bool = True, wait: float = 0) -> float:
+        """Return in how many seconds a report is due after a key and the lamp's changes."""
+        # As after a report: nothing due but the heartbeat
+        reporter(entry)._cancel_timer()
+        if press:
+            assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+        if reporter(entry)._due is not None:
+            return round(reporter(entry)._due - (clock[0] - 5), 1)
+        clock[0] += wait
+        for brightness in changes:
+            show(brightness)
+        await hass.async_block_till_done()
+        assert reporter(entry)._due is not None
+        return round(reporter(entry)._due - clock[0], 1)
+
+    # During the call, which uses the command up: what comes after it is no answer to the key
+    during[:] = [140]
+    assert await due_after() == 0.2
+    during.clear()
+    assert await due_after(150, press=False) == 2
+    # After the call, once
+    assert await due_after(160) == 0.2
+    assert await due_after(170, press=False) == 2
+    # Too late to be the key's
+    assert await due_after(180, wait=2.9) == 0.2
+    assert await due_after(190, wait=3) == 2
+    # And the Hub gets it
+    reporter(entry)._cancel_timer()
+    clock[0] += 2
+    bridge_hub.last_report_at = None
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+    show(255)
+    await hass.async_block_till_done()
+    later(hass, 0.3)
+    await until(lambda: len(accepted(bridge_hub)) == 2)
+    assert accepted(bridge_hub)[-1]["states"][0]["level"] == 1
     await hass.config_entries.async_unload(entry.entry_id)
 
 
