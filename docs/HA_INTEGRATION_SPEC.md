@@ -706,9 +706,11 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more, and that without one: in
   Fahrenheit Home Assistant rounds to whole degrees and leaves `target_temp_step` in the entity's own unit. It rounds
   the limits too, so Home Assistant before 2026.12 may refuse a value at the very end of a range when the entity's own
-  unit is another. Such an entity may also round a single step back to where it was. The value goes to
+  unit is another. Such an entity may also round a single step back to where it was. A range in Fahrenheit goes from
+  its first whole degree to its last: the steps count from its start, and from 44.6 °F (7 °C, on an entity that shows
+  tenths) none would be a whole degree. The value goes to
   `climate.set_temperature` as the nearest step from the range's start, held to the `min_temp` and `max_temp` of the
-  entity's state. `mode` is a select of the entity's HVAC modes (Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in
+  entity's state, in Fahrenheit to the whole degrees within them. `mode` is a select of the entity's HVAC modes (Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in
   this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for `set_fan_mode`, with the limits of a media
   player's sources; neither exists with a single option. Some entities offer less in some modes (a narrower range, other
   fan speeds). What one offered stays in its profile (past 16 fan modes the oldest it no longer offers go), so the
