@@ -149,6 +149,8 @@ class _Spec:
     value_field: str | None = None
     scale: int | None = None
     """A slider's value (0 to 1) times this, rounded; None passes it on as it is."""
+    by: bool = False
+    """A slider a key may change by a step (12.4 `by`)."""
     toggle_attribute: str | None = None
     """A switch that sends the opposite of this state attribute in `value_field`."""
     fixed: Mapping[str, Any] = field(default_factory=dict)
@@ -171,9 +173,11 @@ _LIGHT: Final = (
     _Spec("bright_down", "BrightnessDown", "Brightness -", KIND_BUTTON, "step", "turn_on",
           brightness=True, fixed={"brightness_step_pct": -10}),
     _Spec("brightness", "Brightness", "Brightness", KIND_SLIDER, "action", "turn_on",
-          brightness=True, state_field="level", value_field="brightness_pct", scale=100),
+          brightness=True, state_field="level", value_field="brightness_pct", scale=100,
+          by=True),
     _Spec("color_temp", "ColorTemperature", "White", KIND_SLIDER, "action", "turn_on",
-          white=True, state_field="color_temp", value_field=ATTR_COLOR_TEMP_KELVIN),
+          white=True, state_field="color_temp", value_field=ATTR_COLOR_TEMP_KELVIN,
+          by=True),
     _Spec("hue", "Hue", "Color", KIND_SLIDER, "action", "turn_on",
           color=True, state_field="hue", value_field=ATTR_HS_COLOR),
 )  # fmt: skip
@@ -186,7 +190,7 @@ _FAN: Final = (
           features=FanEntityFeature.SET_SPEED),
     _Spec("speed", "Speed", "Speed", KIND_SLIDER, "action", "set_percentage",
           features=FanEntityFeature.SET_SPEED, state_field="level", value_field="percentage",
-          scale=100),
+          scale=100, by=True),
 )  # fmt: skip
 
 _COVER: Final = (
@@ -198,7 +202,7 @@ _COVER: Final = (
           features=CoverEntityFeature.STOP),
     _Spec("position", "Position", "Position", KIND_SLIDER, "action", "set_cover_position",
           features=CoverEntityFeature.SET_POSITION, state_field="level", value_field="position",
-          scale=100),
+          scale=100, by=True),
 )  # fmt: skip
 
 _MP = MediaPlayerEntityFeature
@@ -212,7 +216,7 @@ _MEDIA_PLAYER: Final = (
           features=_MP.VOLUME_MUTE, state_field="muted", value_field="is_volume_muted",
           toggle_attribute="is_volume_muted"),
     _Spec("volume", "Volume", "Volume", KIND_SLIDER, "action", "volume_set",
-          features=_MP.VOLUME_SET, state_field="volume", value_field="volume_level"),
+          features=_MP.VOLUME_SET, state_field="volume", value_field="volume_level", by=True),
     _Spec("play_pause", "PlayPause", "Play/Pause", KIND_BUTTON, "toggle", "media_play_pause",
           features=_MP.PLAY | _MP.PAUSE),
     _Spec("play", "Play", "Play", KIND_BUTTON, "action", "media_play", features=_MP.PLAY),
@@ -230,7 +234,7 @@ _CF = ClimateEntityFeature
 _CLIMATE: Final = (
     _Spec("temperature", "Temperature", "Temperature", KIND_SLIDER, "action", "set_temperature",
           features=_CF.TARGET_TEMPERATURE, degrees=True, state_field="level",
-          value_field=ATTR_TEMPERATURE),
+          value_field=ATTR_TEMPERATURE, by=True),
     _Spec("mode", "Mode", "Mode", KIND_SELECT, "action", "set_hvac_mode",
           modes=True, state_field="mode", value_field=ATTR_HVAC_MODE),
     _Spec("fan_mode", "FanMode", "Fan", KIND_SELECT, "action", "set_fan_mode",
@@ -453,6 +457,8 @@ class ExportCommand:
     in `unit`, which has a `step` too."""
     step: float | None = None
     unit: str | None = None
+    by: bool = False
+    """The Hub is told that a key may change the slider by a step (12.4 `by`)."""
     values: Mapping[str, str] = field(default_factory=dict)
     """What an option is in Home Assistant, for those that are not the same there."""
 
@@ -475,6 +481,8 @@ class ExportCommand:
             data["step"] = self.step
         if self.unit is not None:
             data["unit"] = self.unit
+        if self.by:
+            data["by"] = True
         return data
 
     def service_data(self, value: Any, state: State | None) -> dict[str, Any]:
@@ -522,6 +530,10 @@ class ExportCommand:
         # The last whole step within the range, as the remotes and the web app show its end
         last = int((high - low) / self.step + 1e-6)
         degrees = low + min(round((high - low) * value / self.step), last) * self.step
+        return self.within_limits(degrees, state)
+
+    def within_limits(self, degrees: float, state: State | None) -> float:
+        """Return a temperature within what the entity takes now, in its present mode."""
         attributes = state.attributes if state is not None else {}
         now = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
         if now is not None and attributes.get(ATTR_TEMPERATURE_UNIT, self.unit) == self.unit:
@@ -687,6 +699,7 @@ def _commands(
     stored: Mapping[str, str],
     *,
     light_color: bool,
+    value_by: bool,
 ) -> list[ExportCommand]:
     """Return an entity's commands: the domain's that its profile offers and the Hub takes."""
     commands = []
@@ -738,6 +751,7 @@ def _commands(
                 range=climate.range if spec.degrees else profile.white if spec.white else None,
                 step=climate.export_step if spec.degrees else None,
                 unit=climate.unit if spec.degrees else None,
+                by=spec.by and value_by,
                 values=values,
             )
         )
@@ -780,6 +794,7 @@ def build_catalog(
     report_state: bool = False,
     light_color: bool = False,
     climate: bool = False,
+    value_by: bool = False,
     hub_devices: Iterable[Device] = (),
 ) -> Catalog:
     """Build the catalog of the exported entities.
@@ -799,6 +814,7 @@ def build_catalog(
             without refuses the whole catalog for their `stateField`.
         climate: the Hub takes climate entities (`ha_climate`); one without refuses the
             whole catalog for their fields, so they are left out.
+        value_by: the Hub takes keys that change a slider by a step (`ha_value_by`).
         hub_devices: every device of the Hub, plain and `HomeAssistant`. A name may not
             equal another Hub device's name or id (12.2), so those are taken: a device
             gets the area or a number instead, and the Hub never refuses the catalog for
@@ -845,6 +861,7 @@ def build_catalog(
             profile,
             names.get(entry.id, {}),
             light_color=light_color,
+            value_by=value_by,
         )
         if not commands:
             left_out.append(LeftOut(entry.entity_id, "offers no command"))

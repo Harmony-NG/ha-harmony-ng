@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has. The state reports tell the Hub the target, the room's temperature, the mode and the fan
   speed. This needs firmware with the capability `ha_climate`; for an older Hub the export step
   does not offer them. A remote shows the Temperature greyed until its own firmware is updated too.
+- Export to Harmony-NG: a key can change a slider by a step instead of setting it to a value: a
+  light's brightness and white, a fan's speed, a cover's position, a media player's volume and a
+  thermostat's target. The step is added to the value the entity has at that moment. This needs
+  firmware with the capability `ha_value_by`; an older Hub gets the same export as before.
 - Report state to Harmony-NG: a climate entity can tell whether a Hub device is on, for example an
   air conditioner the Hub sends infrared to.
 

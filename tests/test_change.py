@@ -1,0 +1,392 @@
+"""A slider changed by a step (`by`, API.md 12.4): the sum, its limits, and quick presses."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from math import ceil
+from typing import Any
+
+import pytest
+from pytest_homeassistant.common import async_mock_service
+
+from custom_components.harmony_ng.change import changed, service_value
+from custom_components.harmony_ng.export import CommandError, ExportCommand
+from homeassistant.components.cover import CoverEntityFeature
+from homeassistant.components.fan import FanEntityFeature
+from homeassistant.components.media_player import MediaPlayerEntityFeature
+from homeassistant.core import HomeAssistant, ServiceCall, State
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util.color import color_temperature_to_hs
+from homeassistant.util.percentage import percentage_to_ranged_value, ranged_value_to_percentage
+
+from .bridge_hub import FakeBridgeHub
+from .test_bridge import acked, bridge, lamp, later, set_up, until  # noqa: F401
+from .test_export import add, build, light_modes
+
+OFFER: Mapping[str, Any] = {
+    "hvac_modes": ["heat", "off"],
+    "min_temp": 15,
+    "max_temp": 32,
+    "target_temp_step": 0.5,
+}
+SLIDERS: Mapping[str, tuple[str, int, Mapping[str, Any]]] = {
+    "brightness": ("light.desk", 0, {"supported_color_modes": ["brightness"]}),
+    "color_temp": ("light.desk", 0, light_modes("color_temp", "hs", ends=(2202, 6535))),
+    "speed": ("fan.desk", FanEntityFeature.SET_SPEED, {}),
+    "position": ("cover.desk", CoverEntityFeature.SET_POSITION, {}),
+    "volume": ("media_player.desk", MediaPlayerEntityFeature.VOLUME_SET, {}),
+    "temperature": ("climate.desk", 1, OFFER),
+}
+
+
+def slider(
+    hass: HomeAssistant, key: str, capabilities: Mapping[str, Any] | None = None
+) -> ExportCommand:
+    """Return the slider `key` as the catalog of a Hub with `ha_value_by` has it."""
+    entity_id, features, offered = SLIDERS[key]
+    entity = add(hass, entity_id, features=features, capabilities=dict(capabilities or offered))
+    (device,) = build(hass, entity, light_color=True, value_by=True).devices
+    command = device.command(key)
+    assert command is not None
+    return command
+
+
+THIRDS = {"percentage_step": 100 / 3}
+
+
+@pytest.mark.parametrize(
+    ("key", "state", "attributes", "by", "expected"),
+    [
+        ("brightness", "on", {"brightness": 128}, 10, 60),
+        ("brightness", "on", {"brightness": 128}, -10, 40),
+        ("brightness", "on", {"brightness": 26}, 1, 11),
+        ("brightness", "on", {"brightness": 250}, 10, 100),
+        # "-" to nothing switches it off, as Brightness - does
+        ("brightness", "on", {"brightness": 13}, -10, 0),
+        ("brightness", "off", {"brightness": None}, 10, 10),
+        ("brightness", "off", {"brightness": None}, -10, 0),
+        ("color_temp", "on", {"color_temp_kelvin": 2702}, 200, 2902),
+        ("color_temp", "on", {"color_temp_kelvin": 2300}, -200, 2202),
+        ("color_temp", "on", {"color_temp_kelvin": 6500}, 200, 6535),
+        # Three speeds: less than one is one, and never the same one again
+        ("speed", "on", {"percentage": 33, **THIRDS}, 10, 66),
+        ("speed", "on", {"percentage": 66, **THIRDS}, 10, 100),
+        ("speed", "on", {"percentage": 100, **THIRDS}, -10, 66),
+        ("speed", "on", {"percentage": 66, **THIRDS}, -10, 33),
+        ("speed", "on", {"percentage": 33, **THIRDS}, 67, 100),
+        ("speed", "on", {"percentage": 33, **THIRDS}, 60, 100),
+        ("speed", "on", {"percentage": 40, "percentage_step": 1}, 10, 50),
+        # More speeds than whole percents
+        ("speed", "on", {"percentage": 33, "percentage_step": 0.3}, 1, 34),
+        ("speed", "on", {"percentage": 40}, 10, 50),
+        ("speed", "off", {"percentage": 40, **THIRDS}, 10, 33),
+        ("position", "open", {"current_position": 95}, 10, 100),
+        ("position", "open", {"current_position": 40}, -15, 25),
+        ("volume", "playing", {"volume_level": 0.33}, 2, 0.35),
+        ("volume", "playing", {"volume_level": 0.33}, -5, 0.28),
+        ("temperature", "heat", {"temperature": 21.5}, 1, 22.5),
+        ("temperature", "heat", {"temperature": 21.5}, -1, 20.5),
+        # Off keeps its target, which is all that changes
+        ("temperature", "off", {"temperature": 21.5}, 0.5, 22),
+        ("temperature", "heat", {"temperature": 21.5}, 0.1, 22),
+        ("temperature", "heat", {"temperature": 31.5}, 1, 32),
+        # A frost target counts from the end of the range, where the slider shows it
+        ("temperature", "heat", {"temperature": 7}, 1, 16),
+        # What the present mode takes, not the whole range
+        ("temperature", "heat", {"temperature": 27.5, "min_temp": 16, "max_temp": 28}, 1, 28),
+    ],
+)
+async def test_a_step(
+    hass: HomeAssistant,
+    key: str,
+    state: str,
+    attributes: dict[str, Any],
+    by: float,
+    expected: float,
+) -> None:
+    command = slider(hass, key)
+    now = State(command.entity_id, state, attributes)
+    assert service_value(command, changed(command, by, now, None)) == expected
+
+
+@pytest.mark.parametrize(
+    ("attributes", "by"),
+    [
+        ({"temperature": 7}, -1),
+        ({"temperature": 35}, 1),
+        # Left from heating, in a mode that takes less
+        ({"temperature": 30, "min_temp": 16, "max_temp": 28}, 1),
+    ],
+)
+async def test_past_the_end_of_the_range(
+    hass: HomeAssistant, attributes: dict[str, Any], by: float
+) -> None:
+    """A step never moves the target the other way."""
+    command = slider(hass, "temperature")
+    with pytest.raises(CommandError, match="already past the end of its range"):
+        changed(command, by, State(command.entity_id, "heat", attributes), None)
+
+
+@pytest.mark.parametrize("speeds", [3, 6, 29, 53, 58, 74, 97, 99])
+async def test_every_speed_is_reached(hass: HomeAssistant, speeds: int) -> None:
+    """Home Assistant rounds a speed's percentage down: no press may give the same speed again."""
+    command = slider(hass, "speed")
+    all_speeds = (1, speeds)
+    for by in (1, -1):
+        speed = 1 if by > 0 else speeds
+        while speed != (speeds if by > 0 else 1):
+            told = ranged_value_to_percentage(all_speeds, speed)
+            state = State("fan.desk", "on", {"percentage": told, "percentage_step": 100 / speeds})
+            sent = service_value(command, changed(command, by, state, None))
+            after = ceil(percentage_to_ranged_value(all_speeds, sent))
+            assert after == speed + by, (told, sent)
+            speed = after
+
+
+async def test_the_white_mixed_from_colours(hass: HomeAssistant) -> None:
+    """A light without a white of its own tells it by its colour."""
+    command = slider(hass, "color_temp", light_modes("rgb"))
+    modes = {"supported_color_modes": ["rgb"], "color_mode": "rgb"}
+    white = State("light.desk", "on", {**modes, "hs_color": color_temperature_to_hs(3000)})
+    assert changed(command, 200, white, None) == 3200
+    red = State("light.desk", "on", {**modes, "hs_color": (0, 100)})
+    with pytest.raises(CommandError, match="tells no present value"):
+        changed(command, 200, red, None)
+
+
+@pytest.mark.parametrize("key", ["brightness", "color_temp", "speed", "position", "volume",
+                                 "temperature"])  # fmt: skip
+async def test_no_present_value(hass: HomeAssistant, key: str) -> None:
+    """Nothing to count from: an error, never a guess."""
+    command = slider(hass, key)
+    with pytest.raises(CommandError, match=f"Entity {command.entity_id} tells no present value"):
+        changed(command, 1, State(command.entity_id, "on", {}), None)
+
+
+async def test_what_is_no_step(hass: HomeAssistant) -> None:
+    command = slider(hass, "brightness")
+    state = State("light.desk", "on", {"brightness": 128})
+    for bad in (0, True, "1", [1]):
+        with pytest.raises(CommandError, match="by out of range"):
+            changed(command, bad, state, None)
+
+
+async def test_the_catalog_says_which(hass: HomeAssistant) -> None:
+    """`by` only on sliders with a value to count from, and only for a Hub that knows it."""
+    entities = [
+        add(hass, "light.lamp", capabilities=light_modes("color_temp", "hs")),
+        add(hass, "climate.ac", features=1, capabilities=dict(OFFER)),
+    ]
+    for value_by in (True, False):
+        catalog = build(hass, *entities, light_color=True, value_by=value_by).to_json()
+        told = {c["key"]: c.get("by") for d in catalog["devices"] for c in d["commands"]}
+        assert {key for key, by in told.items() if by is not None} == (
+            {"brightness", "color_temp", "temperature"} if value_by else set()
+        )
+        assert set(told.values()) <= {None, True}
+
+
+async def test_quick_presses(
+    hass: HomeAssistant,
+    bridge_hub: FakeBridgeHub,
+    lamp: er.RegistryEntry,  # noqa: F811
+) -> None:
+    """Each press counts from the one before, while the entity still shows the old value."""
+    calls = async_mock_service(hass, "light", "turn_on")
+    async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set("light.lamp", "on", {"brightness": 128})
+    entry = await set_up(hass, bridge_hub, lamp)
+    await acked(entry)
+    now = [100.0]
+    bridge(entry)._clock = lambda: now[0]
+
+    async def press(command: str = "brightness", **kwargs: Any) -> int | None:
+        assert (await bridge_hub.command(lamp.id, command, **kwargs))["ok"] is True
+        return calls[-1].data.get("brightness_pct")
+
+    assert [await press(by=10) for _ in range(3)] == [60, 70, 80]
+    assert await press(by=-10) == 70
+    # From a fixed value just sent, too
+    assert await press(value=0.2) == 20
+    assert await press(by=5) == 25
+    # Another command came between, or time has passed: what the entity shows counts
+    await press("off")
+    assert await press(by=10) == 60
+    now[0] += 3
+    assert await press(by=10) == 60
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_quick_presses_of_two_sliders(hass: HomeAssistant, bridge_hub: FakeBridgeHub) -> None:
+    """Each slider counts from its own last value, a volume in percent."""
+    light = add(hass, "light.both", capabilities=light_modes("color_temp"), state="on")
+    player = add(hass, "media_player.tv", features=MediaPlayerEntityFeature.VOLUME_SET, state="on")
+    hass.states.async_set("light.both", "on", {"brightness": 128, "color_temp_kelvin": 3000})
+    hass.states.async_set("media_player.tv", "playing", {"volume_level": 0.2})
+    lights = async_mock_service(hass, "light", "turn_on")
+    volumes = async_mock_service(hass, "media_player", "volume_set")
+    entry = await set_up(hass, bridge_hub, light, player)
+    await acked(entry)
+    for _ in range(2):
+        assert (await bridge_hub.command(light.id, "brightness", by=10))["ok"] is True
+        assert (await bridge_hub.command(light.id, "color_temp", by=100))["ok"] is True
+        assert (await bridge_hub.command(player.id, "volume", by=2))["ok"] is True
+    assert [call.data.get("brightness_pct") for call in lights] == [60, None, 70, None]
+    assert [call.data.get("color_temp_kelvin") for call in lights] == [None, 3100, None, 3200]
+    assert [call.data["volume_level"] for call in volumes] == [0.22, 0.24]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_switched_off_since(
+    hass: HomeAssistant,
+    bridge_hub: FakeBridgeHub,
+    lamp: er.RegistryEntry,  # noqa: F811
+) -> None:
+    """A light switched off by hand right after a press stays off with "-"."""
+    calls = async_mock_service(hass, "light", "turn_on")
+    entry = await set_up(hass, bridge_hub, lamp)
+    await acked(entry)
+
+    async def press(by: int) -> int:
+        assert (await bridge_hub.command(lamp.id, "brightness", by=by))["ok"] is True
+        return calls[-1].data["brightness_pct"]
+
+    # Off and still reported so: "+" adds up
+    hass.states.async_set("light.lamp", "off", {"brightness": None})
+    assert [await press(10) for _ in range(2)] == [10, 20]
+    hass.states.async_set("light.lamp", "on", {"brightness": 51})
+    assert await press(10) == 30
+    hass.states.async_set("light.lamp", "off", {"brightness": None})
+    assert await press(-10) == 0
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_attribute_reported_between_two_presses(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """An entity that stays off and reports something else has not been switched off."""
+    light = add(hass, "light.off", capabilities=light_modes("brightness"), state="off")
+    heater = add(hass, "climate.off", features=1, capabilities=dict(OFFER), state="off")
+    lights = async_mock_service(hass, "light", "turn_on")
+    targets = async_mock_service(hass, "climate", "set_temperature")
+    target = {"temperature": 21, "temperature_unit": "°C"}
+    entry = await set_up(hass, bridge_hub, light, heater)
+    await acked(entry)
+    for turn in range(2):
+        hass.states.async_set("light.off", "off", {"brightness": None, "turn": turn})
+        hass.states.async_set("climate.off", "off", {**target, "current_temperature": 19 + turn})
+        assert (await bridge_hub.command(light.id, "brightness", by=10))["ok"] is True
+        assert (await bridge_hub.command(heater.id, "temperature", by=1))["ok"] is True
+    assert [call.data["brightness_pct"] for call in lights] == [10, 20]
+    assert [call.data["temperature"] for call in targets] == [22, 23]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_fan_and_a_heater_switched_off_since(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """A fan that is off counts as 0; a thermostat that is off keeps its target."""
+    fan = add(hass, "fan.on", features=FanEntityFeature.SET_SPEED, state="on")
+    heater = add(hass, "climate.on", features=1, capabilities=dict(OFFER), state="heat")
+    speeds = async_mock_service(hass, "fan", "set_percentage")
+    targets = async_mock_service(hass, "climate", "set_temperature")
+    entry = await set_up(hass, bridge_hub, fan, heater)
+    await acked(entry)
+    target = {"temperature": 21, "temperature_unit": "°C"}
+    for fan_state, mode, by in (("on", "heat", 10), ("off", "off", -10)):
+        hass.states.async_set("fan.on", fan_state, {"percentage": 50, "percentage_step": 1})
+        hass.states.async_set("climate.on", mode, target)
+        assert (await bridge_hub.command(fan.id, "speed", by=by))["ok"] is True
+        assert (await bridge_hub.command(heater.id, "temperature", by=1))["ok"] is True
+    assert [call.data["percentage"] for call in speeds] == [60, 0]
+    assert [call.data["temperature"] for call in targets] == [22, 23]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_failed_press_does_not_count(
+    hass: HomeAssistant,
+    bridge_hub: FakeBridgeHub,
+    lamp: er.RegistryEntry,  # noqa: F811
+) -> None:
+    sent: list[int] = []
+
+    async def fails_first(call: ServiceCall) -> None:
+        sent.append(call.data["brightness_pct"])
+        if len(sent) == 1:
+            raise ValueError("bulb gone")
+
+    hass.services.async_register("light", "turn_on", fails_first)
+    hass.states.async_set("light.lamp", "on", {"brightness": 128})
+    entry = await set_up(hass, bridge_hub, lamp)
+    await acked(entry)
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["error"] == "bulb gone"
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+    assert sent == [60, 60]
+    refused = await bridge_hub.command(lamp.id, "toggle", by=10)
+    assert refused["error"] == "the command cannot be changed by a step"
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_older_hub_is_not_told(
+    hass: HomeAssistant,
+    socket_enabled: None,
+    lamp: er.RegistryEntry,  # noqa: F811
+) -> None:
+    """Without `ha_value_by` the catalog is as before."""
+    hub = FakeBridgeHub(value_by=False)
+    await hub.start()
+    try:
+        entry = await set_up(hass, hub, lamp)
+        await acked(entry)
+        assert not any("by" in command for command in hub.catalogs[0]["devices"][0]["commands"])
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await hub.close()
+
+
+async def test_presses_behind_a_slow_call(
+    hass: HomeAssistant,
+    bridge_hub: FakeBridgeHub,
+    lamp: er.RegistryEntry,  # noqa: F811
+) -> None:
+    """A held key's ticks are dropped behind a slow light; a thermostat's presses all run."""
+    heater = add(hass, "climate.heater", features=1, capabilities=dict(OFFER), state="heat")
+    hass.states.async_set("climate.heater", "heat", {"temperature": 21, "temperature_unit": "°C"})
+    hass.states.async_set("light.lamp", "on", {"brightness": 128})
+    release = asyncio.Event()
+    sent: list[float] = []
+    now = [100.0]
+
+    async def slow(call: ServiceCall) -> None:
+        sent.append(call.data.get("temperature") or call.data["brightness_pct"])
+        await release.wait()
+        # Slower than the time a press counts from the one before
+        now[0] += 4
+
+    hass.services.async_register("light", "turn_on", slow)
+    hass.services.async_register("climate", "set_temperature", slow)
+    entry = await set_up(hass, bridge_hub, lamp, heater)
+    await acked(entry)
+    bridge(entry)._clock = lambda: now[0]
+    for key, command, by, first, after in (
+        (lamp.id, "brightness", 10, [60], [60]),
+        (heater.id, "temperature", 1, [22], [22, 23, 24]),
+    ):
+        sent.clear()
+        release.clear()
+        presses = [asyncio.create_task(bridge_hub.command(key, command, by=by, wait=30))]
+        await until(lambda first=first: sent == first)
+        presses += [
+            asyncio.create_task(bridge_hub.command(key, command, by=by, wait=30)) for _ in range(2)
+        ]
+        await asyncio.sleep(0.05)
+        later(hass, 1.6)
+        errors = [(await press)["error"] for press in presses]
+        assert errors[0] == "still running"
+        assert errors[1:] == (["device busy"] if key == lamp.id else ["still running"]) * 2
+        release.set()
+        await until(lambda after=after: sent == after)
+        await hass.async_block_till_done()
+        assert sent == after
+    await hass.config_entries.async_unload(entry.entry_id)

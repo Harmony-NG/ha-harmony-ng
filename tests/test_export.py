@@ -88,6 +88,7 @@ def build(hass: HomeAssistant, *entries: er.RegistryEntry, **kwargs: Any):
         profiles=kwargs.get("profiles", {}),
         light_color=kwargs.get("light_color", False),
         climate=kwargs.get("climate", True),
+        value_by=kwargs.get("value_by", False),
         hub_devices=kwargs.get("hub_devices", ()),
     )
 

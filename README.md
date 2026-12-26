@@ -146,8 +146,10 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
   button or an activity step: the Hub keeps it as a place between the limits, so with other
   limits it is another temperature. What an entity once offered stays; to forget it, take the
   entity out of the export, save, and add it again. Presets, swing, humidity and a low and a high
-  target at once are not exported. The scenes, scripts and buttons of an area become one device
-  together, named "Actions" and the area's name, such as "Actions Living room".
+  target at once are not exported. With firmware that takes it, a key can also change a slider by an
+  amount you choose, such as 5 % of brightness or half a degree. The scenes, scripts and buttons of
+  an area become one device together, named "Actions" and the area's name, such as "Actions Living
+  room".
 - A Hub device takes the entity's own name in Home Assistant alone (the name you set on it, or
   the one Home Assistant keeps when you rename its device); an entity without one keeps its
   full name, its device's name first. A name another Hub device already has gets the area, then

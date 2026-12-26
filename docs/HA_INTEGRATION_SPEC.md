@@ -717,6 +717,16 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   again before the next catalog counts too. A range is in the unit of the entity's state (`temperature_unit`); ranges in
   two units are never joined, and after a change of Home Assistant's unit a temperature is refused until the catalog has
   the new one. Presets, swing, humidity and `target_temp_low` with `target_temp_high` are not exported.
+- **Steps.** On a Hub with `ha_value_by`, every slider but a light's colour carries `by: true`, and an `ha_command`
+  for it may have `by` instead of `value`: how much to change it, in percent, in kelvin for a light's white or in the
+  `unit` of a target. `change.py` adds it to the present value of the entity's state and holds the sum to the slider's
+  range (a target also to the `min_temp` and `max_temp` of the state). For 3 s it counts from the value it sent last, as
+  the state may still be the old one. The step is a whole number of the entity's own steps, at least one: 1 %, 1 K, the
+  target's `step`, or a fan's `percentage_step`. Home Assistant does not tell a player's or a lamp's own steps, so a
+  small `by` can be less than one of them. A light's brightness and a fan that are off count as 0, also when they went
+  off after the value sent last. Nothing is called and the result is an error without a present value, for a target past
+  the end of the range that the step would move the other way, for a `by` that is 0 or no number, and for a command
+  without the mark.
 - **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
   when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
   one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned

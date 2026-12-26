@@ -21,7 +21,7 @@ import logging
 from math import dist
 import re
 import time
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE, ATTR_FAN_MODE, HVACMode
 from homeassistant.components.light import (
@@ -43,7 +43,6 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util.color import color_hs_to_RGB, color_temperature_to_hs
 
-from .bridge import HaBridge
 from .const import CONF_STATE_ENTITIES, DOMAIN, ISSUE_STATE_REPORTS_REFUSED
 from .coordinator import HarmonyNgCoordinator
 from .export import (
@@ -63,6 +62,9 @@ from .pyharmonyng import (
     HarmonyNgError,
     HarmonyNgProtocolError,
 )
+
+if TYPE_CHECKING:
+    from .bridge import HaBridge
 
 _LOGGER = logging.getLogger(__name__)
 
