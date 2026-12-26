@@ -58,7 +58,9 @@ def present(command: ExportCommand, state: State) -> float | None:
     return _percent(state, ATTR_MEDIA_VOLUME_LEVEL, 1)
 
 
-def changed(command: ExportCommand, by: Any, state: State, before: float | None) -> float:
+def changed(
+    command: ExportCommand, by: Any, state: State, before: float | None, least: float = 0
+) -> float:
     """Return the slider's new value in its own unit: `by` more than now, within its limits.
 
     Args:
@@ -67,6 +69,7 @@ def changed(command: ExportCommand, by: Any, state: State, before: float | None)
         state: the entity's state.
         before: the value sent a moment ago, which the entity may not show yet; None counts
             from the state.
+        least: the least step of a target the entity does not round back.
 
     Raises:
         CommandError: a command no step changes, no step, no present value to count from, or a
@@ -82,7 +85,7 @@ def changed(command: ExportCommand, by: Any, state: State, before: float | None)
     low, high = command.range or PERCENT
     start, now = now, min(max(now, low), high)
     speeds = state.attributes.get(ATTR_PERCENTAGE_STEP) if state.domain == "fan" else None
-    step = max(speeds, 1) if is_number(speeds) else command.step or 1
+    step = max(speeds, 1) if is_number(speeds) else max(command.step or 1, least)
     # Less than one step would change nothing
     steps = max(round(abs(by) / step), 1) * (1 if by > 0 else -1)
     if is_number(speeds):

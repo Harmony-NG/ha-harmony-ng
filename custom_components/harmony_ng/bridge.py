@@ -12,11 +12,18 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import logging
+from math import ceil
 import time
 from typing import Any, Final
 
+from homeassistant.components.climate.const import ATTR_TARGET_TEMP_STEP, DATA_COMPONENT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, STATE_OFF, STATE_UNAVAILABLE
+from homeassistant.const import (
+    EVENT_CORE_CONFIG_UPDATE,
+    STATE_OFF,
+    STATE_UNAVAILABLE,
+    UnitOfTemperature,
+)
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -38,12 +45,15 @@ from .const import (
 )
 from .export import (
     ATTR_TEMPERATURE_UNIT,
+    KIND_SLIDER,
     MAX_FRAME,
     Catalog,
     CommandError,
+    ExportCommand,
     LeftOut,
     Profile,
     build_catalog,
+    is_number,
     reliable,
 )
 from .pyharmonyng import (
@@ -603,13 +613,12 @@ class HaBridge:
         device_key = str(frame.get("deviceKey"))
         try:
             domain, service, data, sent = self._service_call(frame)
-            self._commanded[device_key] = None
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except CommandError as err:
             result.send(ok=False, error=str(err))
         except Exception as err:  # noqa: BLE001 - every failure must still answer the Hub
             if sent is not None:
-                sent.at = None
+                sent.failed()
             result.send(ok=False, error=str(err) or type(err).__name__)
         else:
             if sent is not None:
@@ -631,6 +640,23 @@ class HaBridge:
             return False
         until = self._commanded.pop(device_key)
         return until is None or self._clock() < until
+
+    def _least_step(self, command: ExportCommand, state: State) -> float:
+        """Return the entity's own step in Fahrenheit when it works in Celsius, else 0.
+
+        `target_temp_step` is in the entity's unit: from 64 °F a thermostat with whole Celsius
+        degrees rounds 65 back to 18 °C, which is 64 again.
+        """
+        step = state.attributes.get(ATTR_TARGET_TEMP_STEP)
+        if command.unit != UnitOfTemperature.FAHRENHEIT or not is_number(step):
+            return 0
+        component = self.hass.data.get(DATA_COMPONENT)
+        entity = component.get_entity(command.entity_id) if component is not None else None
+        # Home Assistant before 2026.12 has only the second name
+        unit = getattr(entity, "native_temperature_unit", None) or getattr(
+            entity, "temperature_unit", None
+        )
+        return ceil(step * 1.8) if unit == UnitOfTemperature.CELSIUS else 0
 
     def _service_call(
         self, frame: Mapping[str, Any]
@@ -660,7 +686,11 @@ class HaBridge:
         else:
             last = self._sent.get(device_key, {}).get(command_key)
             value = changed(
-                command, by, state, last.present(state, self._clock()) if last else None
+                command,
+                by,
+                state,
+                last.present(state, self._clock()) if last else None,
+                self._least_step(command, state),
             )
             data = {
                 "entity_id": command.entity_id,
@@ -668,8 +698,16 @@ class HaBridge:
             }
         sent = None
         if (value_sent := sent_value(command, data)) is not None:
-            sent = _Sent(value_sent, state, self._clock())
-            self._sent.setdefault(device_key, {})[command_key] = sent
+            sliders = self._sent.setdefault(device_key, {})
+            if (earlier := sliders.get(command_key)) is not None:
+                earlier.earlier = None
+            sent = sliders[command_key] = _Sent(value_sent, state, self._clock(), earlier)
+        if command.kind == KIND_SLIDER or command.command_class == "step":
+            self._commanded[device_key] = None
+        else:
+            # A player may say off, its old on once more, then off: gathered for 2 s it says so
+            # once. The Hub takes an on after an off for somebody who switched it on again
+            self._commanded.pop(device_key, None)
         return command.domain, command.service, data, sent
 
 
@@ -682,6 +720,19 @@ class _Sent:
     """The entity's state when it was sent."""
     at: float | None
     """When it was sent, then when its call returned; None once the call failed."""
+    earlier: _Sent | None = None
+    """The one before, which counts again when this one's call fails."""
+
+    def failed(self) -> None:
+        """Count from the value before it, if any."""
+        if self.earlier is None:
+            self.at = None
+        else:
+            self.value, self.state, self.at = (
+                self.earlier.value,
+                self.earlier.state,
+                self.earlier.at,
+            )
 
     def present(self, state: State, now: float) -> float | None:
         """Return the value a step counts from while the entity may still show an older one."""

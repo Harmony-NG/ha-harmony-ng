@@ -8,17 +8,21 @@ from math import ceil
 from typing import Any
 
 import pytest
-from pytest_homeassistant.common import async_mock_service
+from pytest_homeassistant.common import async_mock_service, setup_test_component_platform
 
 from custom_components.harmony_ng.change import changed, service_value
 from custom_components.harmony_ng.export import CommandError, ExportCommand
+from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.media_player import MediaPlayerEntityFeature
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from homeassistant.util.color import color_temperature_to_hs
 from homeassistant.util.percentage import percentage_to_ranged_value, ranged_value_to_percentage
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from .bridge_hub import FakeBridgeHub
 from .test_bridge import acked, bridge, lamp, later, set_up, until  # noqa: F401
@@ -310,19 +314,29 @@ async def test_a_failed_press_does_not_count(
     lamp: er.RegistryEntry,  # noqa: F811
 ) -> None:
     sent: list[int] = []
+    fail = [True]
 
-    async def fails_first(call: ServiceCall) -> None:
+    async def fails(call: ServiceCall) -> None:
         sent.append(call.data["brightness_pct"])
-        if len(sent) == 1:
+        if fail:
+            fail.clear()
             raise ValueError("bulb gone")
 
-    hass.services.async_register("light", "turn_on", fails_first)
+    hass.services.async_register("light", "turn_on", fails)
     hass.states.async_set("light.lamp", "on", {"brightness": 128})
     entry = await set_up(hass, bridge_hub, lamp)
     await acked(entry)
     assert (await bridge_hub.command(lamp.id, "brightness", by=10))["error"] == "bulb gone"
     assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
     assert sent == [60, 60]
+    # One that fails behind another takes only itself back
+    sent.clear()
+    sent.append(0)
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+    fail.append(True)
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is False
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+    assert sent == [0, 70, 80, 80]
     refused = await bridge_hub.command(lamp.id, "toggle", by=10)
     assert refused["error"] == "the command cannot be changed by a step"
     await hass.config_entries.async_unload(entry.entry_id)
@@ -389,4 +403,48 @@ async def test_presses_behind_a_slow_call(
         await until(lambda after=after: sent == after)
         await hass.async_block_till_done()
         assert sent == after
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+class WholeCelsius(ClimateEntity):
+    """A thermostat with whole Celsius degrees."""
+
+    _attr_should_poll = False
+    _attr_unique_id = _attr_name = "whole"
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+    _attr_hvac_mode = HVACMode.HEAT
+    _attr_min_temp = 16
+    _attr_max_temp = 30
+    _attr_target_temperature_step = 1
+    _attr_native_target_temperature = 16
+
+    def __init__(self) -> None:
+        self._attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        self._attr_native_target_temperature = round(kwargs["temperature"])
+        self.async_write_ha_state()
+
+
+async def test_whole_celsius_steps_in_fahrenheit(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub
+) -> None:
+    """65 °F would go back to 18 °C, which is 64 again: each press must reach another one."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    thermostat = WholeCelsius()
+    setup_test_component_platform(hass, "climate", [thermostat])
+    assert await async_setup_component(hass, "climate", {"climate": {"platform": "test"}})
+    await hass.async_block_till_done()
+    exported = er.async_get(hass).async_get(thermostat.entity_id)
+    assert exported is not None
+    entry = await set_up(hass, bridge_hub, exported)
+    await acked(entry)
+    now = [100.0]
+    bridge(entry)._clock = lambda: now[0]
+    for by, end in ((1, 30), (-1, 16)):
+        while (before := thermostat.target_temperature) != end:
+            now[0] += 10
+            assert (await bridge_hub.command(exported.id, "temperature", by=by))["ok"] is True
+            assert thermostat.target_temperature == before + by
     await hass.config_entries.async_unload(entry.entry_id)

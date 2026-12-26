@@ -26,6 +26,7 @@ from custom_components.harmony_ng.diagnostics import async_get_config_entry_diag
 from custom_components.harmony_ng.export import ExportDevice
 from custom_components.harmony_ng.pyharmonyng import HarmonyNgConnectionError
 from custom_components.harmony_ng.report import StateReporter, report_text, state_entry
+from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
@@ -1160,6 +1161,28 @@ async def test_what_a_key_changed_goes_sooner(
     later(hass, 0.3)
     await until(lambda: len(accepted(bridge_hub)) == 2)
     assert accepted(bridge_hub)[-1]["states"][0]["level"] == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_power_command_waits_for_its_state_to_settle(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """A player that says off, its old on again, then off must not tell the Hub all three."""
+    player = add(
+        hass, "media_player.tv", features=MediaPlayerEntityFeature.TURN_OFF, state="playing"
+    )
+
+    async def turn_off(_call: ServiceCall) -> None:
+        hass.states.async_set("media_player.tv", "off")
+
+    hass.services.async_register("media_player", "turn_off", turn_off)
+    entry = await set_up(hass, bridge_hub, exported=(player,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+    reporter(entry)._cancel_timer()
+    assert (await bridge_hub.command(player.id, "off"))["ok"] is True
+    await hass.async_block_till_done()
+    assert reporter(entry)._due == clock[0] + 2
     await hass.config_entries.async_unload(entry.entry_id)
 
 
