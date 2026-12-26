@@ -553,7 +553,8 @@ it: exported devices, whose state is their entity's, and plain Hub devices whose
 Assistant, each mapped to an entity in the options step Report state to Harmony-NG. Power follows a closed list: on,
 idle, playing, paused and buffering are on, off and standby are off, anything else is unknown. A media player also
 gives input, volume, muted, playing and app; lights, fans and covers give a level. One report holds every device:
-changes are gathered for 2 s, and a report goes at least every 30 s, at most once a second and at once after a connect.
+changes are gathered for 2 s (0.2 s for the first after a command of the Hub), and a report goes at least every 30 s, at
+most once a second and at once after a connect.
 When the last device goes, one last empty report makes the Hub's copies unknown at once. While the Hub stores this Home
 Assistant instance, reports go only on the bridge's connection, so the bridge sends its catalog first. The bridge stops
 claiming its place as soon as the Hub stores no instance or another one, so a forget on the Hub is not undone, and it

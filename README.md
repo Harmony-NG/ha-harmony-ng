@@ -185,9 +185,9 @@ steps that are already done. The Harmony-NG guide covers the Hub's side:
 - A plain Hub device, such as an infrared TV, takes its state from an entity you choose in the
   options step **Report state to Harmony-NG**. First set the device's state source to Home
   Assistant on the Hub (the device editor of its web UI); the step lists only those devices.
-- One report holds every device. Changes are sent within 2 seconds, a report goes at least every
-  30 seconds, and at once after the Hub restarts. A state Home Assistant does not know is sent as
-  unknown, never guessed.
+- One report holds every device. Changes are sent within 2 seconds, and what a key of the remote
+  changed almost at once. A report goes at least every 30 seconds, and at once after the Hub
+  restarts. A state Home Assistant does not know is sent as unknown, never guessed.
 - While a Home Assistant instance is the Hub's bridge, only it may report. A repair says so when
   the Hub refuses the reports.
 

@@ -843,14 +843,16 @@ The integration reports the state of Home Assistant entities to the Hub, as Harm
   32 bytes on a character boundary. A value out of range or of the wrong type is left out rather than sent, since the
   Hub would reject the whole entry. An exported device's `input` is sent only when it is one of its select's options,
   unchanged as the catalog sent it.
-- **Timing.** One report holds every device. Changes are gathered for 2 s, a report goes at least every 30 s (counted
-  from the last report's send) and at most once a second (counted from accepted reports, as the Hub counts: after a
-  `409` it goes at once), and at once after a connect, which covers a Hub restart. A change that leaves a device's entry
-  as last reported (a media player's position) sends nothing. A report without an answer while the socket stays up is
-  sent again 5 s later. `session` is the start time in milliseconds, `seq` grows with each report. When the last device
-  goes, one last report with no device makes those the Hub has unknown at once (13.4 rule 1); then nothing runs and
-  nothing is sent. A last report that is refused or unanswered is not sent again, and none goes off the bridge's
-  connection while this instance is stored: the Hub's 90 s rule makes the devices unknown (rules 3 and 4).
+- **Timing.** One report holds every device. Changes are gathered for 2 s, the first one after a Hub command
+  (`ha_command`, within 3 s of its call) for 0.2 s, so that the remote's screen follows its key. Later changes, such
+  as a cover on its way, wait the 2 s again. A report goes at least every 30 s (counted from the last report's send)
+  and at most once a second (counted from accepted reports, as the Hub counts: after a `409` it goes at once), and at
+  once after a connect, which covers a Hub restart. A change that leaves a device's entry as last reported (a media
+  player's position) sends nothing. A report without an answer while the socket stays up is sent again 5 s later.
+  `session` is the start time in milliseconds, `seq` grows with each report. When the last device goes, one last
+  report with no device makes those the Hub has unknown at once (13.4 rule 1); then nothing runs and nothing is sent.
+  A last report that is refused or unanswered is not sent again, and none goes off the bridge's connection while this
+  instance is stored: the Hub's 90 s rule makes the devices unknown (rules 3 and 4).
 - **Connection.** While the Hub stores this instance, reports go on the bridge's connection only: when this connection
   is not the bridge yet, the bridge sends its catalog first, an empty one if nothing is exported, and the report follows
   its ack; the bridge is asked once per connection. The bridge stops claiming the place as soon as the Hub stores no

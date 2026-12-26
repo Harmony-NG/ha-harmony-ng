@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The integration is named Harmony-NG, as the project is, in HACS, on Home Assistant's
   integrations page and in the setup and options dialogs. The `harmony_ng` domain, entity ids
   and existing config entries stay as they are.
+- Report state to Harmony-NG: what a key of the remote changed is reported after 0.2 seconds
+  instead of 2, so the remote's screen shows the new value sooner. Reports still go at most once
+  a second.
 
 ## [1.0.1] - 2026-12-19
 

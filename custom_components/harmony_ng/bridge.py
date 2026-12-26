@@ -77,6 +77,8 @@ ANSWER_WITHIN: Final = 1.5
 COUNT_FROM_SENT: Final = 3.0
 """Seconds a step counts from the value sent last: the entity may report it late, and three
 quick presses must be three steps."""
+CHANGE_FOLLOWS: Final = 3.0
+"""Seconds after a command's call in which a change of its device counts as the command's."""
 STILL_RUNNING: Final = "still running"
 BUSY: Final = "device busy"
 """The error of a step command dropped before it started (held keys, 12.4)."""
@@ -131,6 +133,9 @@ class HaBridge:
         self._results: set[_Result] = set()
         # The values of a device's sliders sent last, by device key and command key
         self._sent: dict[str, dict[str, _Sent]] = {}
+        # The devices whose last command no change followed yet, by device key: until when one
+        # counts as the command's, None while its call runs
+        self._commanded: dict[str, float | None] = {}
         # The state reporter needs this connection to be the bridge (13.4)
         self._needed = False
         self._accepted_listeners: list[Callable[[], None]] = []
@@ -595,8 +600,10 @@ class HaBridge:
             return
         result.started = True
         sent: _Sent | None = None
+        device_key = str(frame.get("deviceKey"))
         try:
             domain, service, data, sent = self._service_call(frame)
+            self._commanded[device_key] = None
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except CommandError as err:
             result.send(ok=False, error=str(err))
@@ -609,6 +616,21 @@ class HaBridge:
                 # A slow call: the entity could not report the value before
                 sent.at = self._clock()
             result.send(ok=True)
+        if self._commanded.get(device_key, 0) is None:
+            # Not used up by a change during the call, as most entities do
+            self._commanded[device_key] = self._clock() + CHANGE_FOLLOWS
+
+    @callback
+    def async_take_commanded(self, device_key: str) -> bool:
+        """Return whether a change of the device now follows a command, once per command.
+
+        Only the first change counts, the others are gathered as usual: a light may tell its old
+        value once more before the new one stays.
+        """
+        if device_key not in self._commanded:
+            return False
+        until = self._commanded.pop(device_key)
+        return until is None or self._clock() < until
 
     def _service_call(
         self, frame: Mapping[str, Any]
