@@ -710,15 +710,16 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   its first whole degree to its last: the steps count from its start, and from 44.6 °F (7 °C, on an entity that shows
   tenths) none would be a whole degree. The value goes to
   `climate.set_temperature` as the nearest step from the range's start, held to the `min_temp` and `max_temp` of the
-  entity's state, in Fahrenheit to the whole degrees within them. `mode` is a select of the entity's HVAC modes (Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in
-  this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for `set_fan_mode`, with the limits of a media
-  player's sources; neither exists with a single option. Some entities offer less in some modes (a narrower range, other
-  fan speeds). What one offered stays in its profile (past 16 fan modes the oldest it no longer offers go), so the
-  catalog does not change with the mode, and the range a remote shows is the one its values are read in; taking the
-  entity out of the export forgets it. The profile takes a mode's offer as soon as the state changes, so a mode left
-  again before the next catalog counts too. A range is in the unit of the entity's state (`temperature_unit`); ranges in
-  two units are never joined, and after a change of Home Assistant's unit a temperature is refused until the catalog has
-  the new one. Presets, swing, humidity and `target_temp_low` with `target_temp_high` are not exported.
+  entity's state, in Fahrenheit to the whole degrees within them. `mode` is a select of the entity's HVAC modes (Off,
+  Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for
+  `set_fan_mode`, with the limits of a media player's sources; neither exists with a single option. Some entities offer
+  less in some modes (a narrower range, other fan speeds). What one offered stays in its profile (past 16 fan modes the
+  oldest it no longer offers go), so the catalog does not change with the mode, and the range a remote shows is the one
+  its values are read in; taking the entity out of the export forgets it. The profile takes a mode's offer as soon as
+  the state changes, so a mode left again before the next catalog counts too. A range is in the unit of the entity's
+  state (`temperature_unit`); ranges in two units are never joined, and after a change of Home Assistant's unit a
+  temperature is refused until the catalog has the new one. Presets, swing, humidity and `target_temp_low` with
+  `target_temp_high` are not exported.
 - **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
   when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
   one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned
