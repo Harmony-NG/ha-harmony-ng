@@ -363,7 +363,8 @@ async def test_what_a_climate_entity_offers(
     ("step", "unit", "ends", "expected"),
     [
         (0.1, "°C", (15, 32), 0.5),
-        (0.2, "°C", (15, 32), 0.6),
+        # Not 0.6, which goes past most whole degrees
+        (0.2, "°C", (5, 30), 1),
         (0.3, "°C", (15, 32), 0.6),
         (0.5, "°C", (15, 32), 0.5),
         (1.0, "°C", (15, 32), 1),
@@ -468,35 +469,101 @@ async def test_every_step_comes_back(
 async def test_a_range_that_is_no_whole_number_of_steps(
     hass: HomeAssistant, high: float, last: float
 ) -> None:
-    """The highest value is the last whole step within the range, not the range's end."""
+    """The range ends with the last whole step the entity takes."""
     offer = climate_offer(min_temp=16, max_temp=high, target_temp_step=1)
     entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
     target = build(hass, entity).devices[0].command("temperature")
     assert target is not None
+    assert target.range == (16, last)
     assert target.service_data(1, None)["temperature"] == last
-    assert target.service_data(7 / (high - 16), None)["temperature"] == 23
+    assert target.service_data(7 / (last - 16), None)["temperature"] == 23
 
 
 @pytest.mark.parametrize(
-    ("ends", "expected"),
+    ("unit", "step", "ends", "expected"),
     [
-        ((44.6, 95), (45, 95)),
-        ((45, 95), (45, 95)),
-        ((60.8, 86.9), (61, 86)),
-        ((-0.4, 50), (0, 50)),
-        # No two whole degrees within it: as it is
-        ((60.2, 61.4), (60.2, 61.4)),
+        ("°F", 1, (44.6, 95), (45, 95)),
+        ("°F", 0.5, (45, 95), (45, 95)),
+        ("°F", None, (60.8, 86.9), (61, 86)),
+        ("°F", 1, (-0.4, 50), (0, 50)),
+        ("°F", 2, (45, 95), (46, 94)),
+        # 45 to 95 °F
+        ("°C", 1, (7.2, 35), (8, 35)),
+        ("°C", 0.5, (7.2, 35), (7.5, 35)),
+        ("°C", 0.1, (7.2, 35), (7.5, 35)),
+        ("°C", None, (15.6, 29.4), (16, 29)),
+        ("°C", 1, (-17.8, 10), (-17, 10)),
+        ("°C", 0.5, (4.5, 30.5), (4.5, 30.5)),
+        ("°C", 1, (4.5, 30.5), (5, 30)),
+        # In floating point 16.8 / 0.6 comes out just above 28, 32.8 / 0.8 just below 41
+        ("°C", 0.6, (16.8, 30), (16.8, 30)),
+        ("°C", 0.8, (8, 32.8), (8, 32.8)),
+        # 12 * 0.6 comes out just below 7.2
+        ("°C", 0.6, (7.2, 30), (7.2, 30)),
+        # No two whole steps within it: as it is
+        ("°F", 1, (60.2, 61.4), (60.2, 61.4)),
+        ("°C", 1, (20.6, 21.7), (20.6, 21.7)),
+        ("°C", 5, (5, 8), (5, 8)),
     ],
 )
-def test_a_range_in_fahrenheit_has_whole_ends(
-    ends: tuple[float, float], expected: tuple[float, float]
+def test_a_range_goes_from_a_whole_step_to_another(
+    unit: str,
+    step: float | None,
+    ends: tuple[float, float],
+    expected: tuple[float, float],
 ) -> None:
-    """The steps count from the range's start: from 44.6 they would never reach 67."""
-    offer = {"min_temp": ends[0], "max_temp": ends[1], "temperature_unit": "°F"}
+    """The steps count from the range's start: from 7.2 °C they would never reach 20."""
+    offer = {
+        "min_temp": ends[0],
+        "max_temp": ends[1],
+        "target_temp_step": step,
+        "temperature_unit": unit,
+    }
     climate = Climate.from_json(offer)
-    assert climate.range == expected
+    assert climate.export_range == expected
     assert Climate.from_json(climate.to_json()) == climate
-    assert Climate.from_json({**offer, "temperature_unit": "°C"}).range == ends
+
+
+async def test_a_thermostat_of_the_other_unit_goes_to_whole_degrees(hass: HomeAssistant) -> None:
+    """One in Fahrenheit, 45 to 95, is 7.2 to 35 °C: it can be set to every whole degree."""
+    offer = climate_offer(min_temp=7.2, max_temp=35, target_temp_step=1)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert (target.range, target.step, target.unit) == ((8, 35), 1, "°C")
+    for degrees in range(8, 36):
+        value = round((degrees - 8) / 27 * 1000) / 1000
+        assert target.service_data(value, hass.states.get("climate.a"))["temperature"] == degrees
+    # In a mode that takes less, also to a whole degree
+    limits = {"min_temp": 15.6, "max_temp": 29.4, "temperature_unit": "°C"}
+    cool = State("climate.a", "cool", limits)
+    assert target.service_data(0, cool)["temperature"] == 16
+    assert target.service_data(1, cool)["temperature"] == 29
+
+
+async def test_the_limits_of_a_mode_with_steps_of_half_a_degree(hass: HomeAssistant) -> None:
+    """They go to multiples of the slider's step, not to whole degrees."""
+    offer = climate_offer(min_temp=7.2, max_temp=35, target_temp_step=0.5)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    limits = {"min_temp": 17.2, "max_temp": 28.6, "temperature_unit": "°C"}
+    cool = State("climate.a", "cool", limits)
+    assert target.service_data(0, cool)["temperature"] == 17.5
+    assert target.service_data(1, cool)["temperature"] == 28.5
+
+
+async def test_a_step_that_another_mode_makes_smaller(hass: HomeAssistant) -> None:
+    """The range starts at a whole number of the step it has now, from what the entity offered."""
+    offer = climate_offer(min_temp=7.2, max_temp=35, target_temp_step=1)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    first = build(hass, entity)
+    er.async_get(hass).async_update_entity(
+        "climate.a", capabilities={**offer, "min_temp": 15.6, "target_temp_step": 0.5}
+    )
+    target = build(hass, entity, profiles=first.profiles).devices[0].command("temperature")
+    assert target is not None
+    assert (target.range, target.step) == ((7.5, 35), 0.5)
 
 
 async def test_a_thermostat_in_fahrenheit_goes_to_whole_degrees(hass: HomeAssistant) -> None:
@@ -518,12 +585,23 @@ async def test_a_thermostat_in_fahrenheit_goes_to_whole_degrees(hass: HomeAssist
 
 
 async def test_a_last_step_that_comes_out_just_below(hass: HomeAssistant) -> None:
-    """16.8 / 0.6 is just below 28 in floating point: the range's end is a step all the same."""
-    offer = climate_offer(min_temp=16, max_temp=32.8, target_temp_step=0.6)
+    """(34.8 - 6.6) / 0.6 is just below a whole number in floating point: the range's end is a step."""
+    offer = climate_offer(min_temp=6.6, max_temp=34.8, target_temp_step=0.6)
     entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
     target = build(hass, entity).devices[0].command("temperature")
     assert target is not None
-    assert target.service_data(1, None)["temperature"] == 32.8
+    assert target.range == (6.6, 34.8)
+    assert target.service_data(1, None)["temperature"] == 34.8
+
+
+async def test_a_range_without_two_whole_steps(hass: HomeAssistant) -> None:
+    """Such a range stays as it is, and its highest value is the last step from its start."""
+    offer = climate_offer(min_temp=20.2, max_temp=21.9, target_temp_step=1)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert target.range == (20.2, 21.9)
+    assert target.service_data(1, hass.states.get("climate.a"))["temperature"] == 21.2
 
 
 async def test_an_offer_that_changes_with_the_mode(hass: HomeAssistant) -> None:
