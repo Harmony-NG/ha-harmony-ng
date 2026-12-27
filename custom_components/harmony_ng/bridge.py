@@ -736,16 +736,28 @@ class _Sent:
                 self.earlier.at,
             )
 
+    def _on_its_way(self, state: State, since: float) -> bool:
+        """Return whether a cover still moves to this value, sent `since` seconds ago.
+
+        Its position is only where it is now. One that set off later, or is past the value and
+        still goes on, goes where somebody else sent it.
+        """
+        if state.domain != "cover" or state.state not in (CoverState.OPENING, CoverState.CLOSING):
+            return False
+        if since - (dt_util.utcnow() - state.last_changed).total_seconds() >= COUNT_FROM_SENT:
+            return False
+        position = state.attributes.get("current_position")
+        if not is_number(position):
+            return True
+        opening = state.state == CoverState.OPENING
+        return position <= self.value if opening else position >= self.value
+
     def present(self, state: State, now: float) -> float | None:
         """Return the value a step counts from while the entity may still show an older one."""
         if self.at is None:
             return None
         since = now - self.at
-        if state.domain == "cover" and state.state in (CoverState.OPENING, CoverState.CLOSING):
-            # On its way to this value: its position is only where it is now. One that set off later
-            # goes where somebody else sent it
-            since -= (dt_util.utcnow() - state.last_changed).total_seconds()
-        if since >= COUNT_FROM_SENT:
+        if since >= COUNT_FROM_SENT and not self._on_its_way(state, since):
             return None
         if (
             state.domain in ("fan", "light")

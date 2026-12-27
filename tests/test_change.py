@@ -295,6 +295,12 @@ async def test_a_cover_on_its_way(hass: HomeAssistant, bridge_hub: FakeBridgeHub
     assert await press(10, "open", 49, since=1, wait=4) == 59
     # It set off again long after that press: somebody else sent it
     assert await press(10, "closing", 40, since=5, wait=15) == 50
+    # Down, on its way to that 50
+    assert await press(-5, "closing", 70, since=4, wait=5) == 45
+    # Somebody else sent it on past that, down and then up
+    assert await press(-5, "closing", 30, since=14, wait=10) == 25
+    assert await press(30, "open", 25, since=60, wait=30) == 55
+    assert await press(5, "opening", 70, since=11, wait=12) == 75
     await hass.config_entries.async_unload(entry.entry_id)
 
 
