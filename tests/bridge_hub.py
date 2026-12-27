@@ -159,10 +159,12 @@ class FakeBridgeHub(FakeHub):
         reports: bool = True,
         light_color: bool = True,
         climate: bool = True,
+        value_by: bool = True,
     ) -> None:
         super().__init__()
         self.light_color = light_color
         self.climate = climate
+        self.value_by = value_by
         self.capability = capability
         # 13.4: the capabilities device_state and device_state_reports
         self.reports_capability = reports
@@ -231,6 +233,7 @@ class FakeBridgeHub(FakeHub):
                 "device_state_reports",
                 "ha_light_color",
                 "ha_climate",
+                "ha_value_by",
             )
         ]
         if self.capability:
@@ -239,6 +242,8 @@ class FakeBridgeHub(FakeHub):
                 caps.append("ha_light_color")
             if self.climate:
                 caps.append("ha_climate")
+            if self.value_by:
+                caps.append("ha_value_by")
         if self.reports_capability:
             caps.extend(("device_state", "device_state_reports"))
         hub["capabilities"] = caps
@@ -789,6 +794,7 @@ class FakeBridgeHub(FakeHub):
         command_key: str,
         *,
         value: Any = None,
+        by: Any = None,
         origin: str = "api",
         wait: float = RESULT_WAIT,
     ) -> dict[str, Any] | None:
@@ -813,6 +819,8 @@ class FakeBridgeHub(FakeHub):
         }
         if value is not None:
             frame["value"] = value
+        if by is not None:
+            frame["by"] = by
         if origin == "remote":
             frame["slot"] = 1
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()

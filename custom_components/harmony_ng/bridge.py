@@ -10,12 +10,21 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 import logging
+from math import ceil
 import time
 from typing import Any, Final
 
+from homeassistant.components.climate.const import ATTR_TARGET_TEMP_STEP, DATA_COMPONENT
+from homeassistant.components.cover import CoverState
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, STATE_UNAVAILABLE
+from homeassistant.const import (
+    EVENT_CORE_CONFIG_UPDATE,
+    STATE_OFF,
+    STATE_UNAVAILABLE,
+    UnitOfTemperature,
+)
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -26,7 +35,9 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from .change import changed, sent_value, service_value
 from .const import (
     CONF_EXPORT,
     DOMAIN,
@@ -36,12 +47,15 @@ from .const import (
 )
 from .export import (
     ATTR_TEMPERATURE_UNIT,
+    KIND_SLIDER,
     MAX_FRAME,
     Catalog,
     CommandError,
+    ExportCommand,
     LeftOut,
     Profile,
     build_catalog,
+    is_number,
     reliable,
 )
 from .pyharmonyng import (
@@ -49,6 +63,7 @@ from .pyharmonyng import (
     CAP_HA_BRIDGE,
     CAP_HA_CLIMATE,
     CAP_HA_LIGHT_COLOR,
+    CAP_HA_VALUE_BY,
     Device,
     HaBridgeStatus,
     HarmonyNgError,
@@ -71,6 +86,11 @@ QUEUE_WAIT: Final = 10.0
 """Seconds a command waits for the device's previous one; a hung call does not block the rest."""
 ANSWER_WITHIN: Final = 1.5
 """Seconds from an `ha_command`'s arrival to its result (12.4); the Hub waits 2 s."""
+COUNT_FROM_SENT: Final = 3.0
+"""Seconds a step counts from the value sent last: the entity may report it late, and three
+quick presses must be three steps."""
+CHANGE_FOLLOWS: Final = 3.0
+"""Seconds after a command's call in which a change of its device counts as the command's."""
 STILL_RUNNING: Final = "still running"
 BUSY: Final = "device busy"
 """The error of a step command dropped before it started (held keys, 12.4)."""
@@ -123,6 +143,11 @@ class HaBridge:
         self._unsub_listeners: list[Callable[[], None]] = []
         self._tails: dict[str, asyncio.Task[None]] = {}
         self._results: set[_Result] = set()
+        # The values of a device's sliders sent last, by device key and command key
+        self._sent: dict[str, dict[str, _Sent]] = {}
+        # The devices whose last command no change followed yet, by device key: until when one
+        # counts as the command's, None while its call runs
+        self._commanded: dict[str, float | None] = {}
         # The state reporter needs this connection to be the bridge (13.4)
         self._needed = False
         self._accepted_listeners: list[Callable[[], None]] = []
@@ -358,6 +383,7 @@ class HaBridge:
             report_state=CAP_DEVICE_STATE_REPORTS in self.transport.capabilities,
             light_color=CAP_HA_LIGHT_COLOR in self.transport.capabilities,
             climate=CAP_HA_CLIMATE in self.transport.capabilities,
+            value_by=CAP_HA_VALUE_BY in self.transport.capabilities,
             hub_devices=self._hub_devices() if hub_devices is None else hub_devices,
         )
 
@@ -559,9 +585,11 @@ class HaBridge:
         device_key = str(frame.get("deviceKey") or "")
         device = self.catalog.device(device_key) if self.catalog else None
         command = device.command(str(frame.get("commandKey"))) if device else None
-        result = _Result(
-            self, request_id, step=command is not None and command.command_class == "step"
+        # A temperature is changed once per press, held or not: no tick to drop
+        step = command is not None and (
+            command.command_class == "step" or (frame.get("by") is not None and not command.unit)
         )
+        result = _Result(self, request_id, step=step)
         previous = self._tails.get(device_key)
         task = self.entry.async_create_background_task(
             self.hass, self._run(frame, previous, result), f"{DOMAIN} ha_command {request_id}"
@@ -583,17 +611,58 @@ class HaBridge:
         if result.dropped:
             return
         result.started = True
+        sent: _Sent | None = None
+        device_key = str(frame.get("deviceKey"))
         try:
-            domain, service, data = self._service_call(frame)
+            domain, service, data, sent = self._service_call(frame)
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except CommandError as err:
             result.send(ok=False, error=str(err))
         except Exception as err:  # noqa: BLE001 - every failure must still answer the Hub
+            if sent is not None:
+                sent.failed()
             result.send(ok=False, error=str(err) or type(err).__name__)
         else:
+            if sent is not None:
+                # A slow call: the entity could not report the value before
+                sent.at = self._clock()
             result.send(ok=True)
+        if self._commanded.get(device_key, 0) is None:
+            # Not used up by a change during the call, as most entities do
+            self._commanded[device_key] = self._clock() + CHANGE_FOLLOWS
 
-    def _service_call(self, frame: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
+    @callback
+    def async_take_commanded(self, device_key: str) -> bool:
+        """Return whether a change of the device now follows a command, once per command.
+
+        Only the first change counts, the others are gathered as usual: a light may tell its old
+        value once more before the new one stays.
+        """
+        if device_key not in self._commanded:
+            return False
+        until = self._commanded.pop(device_key)
+        return until is None or self._clock() < until
+
+    def _least_step(self, command: ExportCommand, state: State) -> float:
+        """Return the entity's own step in Fahrenheit when it works in Celsius, else 0.
+
+        `target_temp_step` is in the entity's unit: from 64 °F a thermostat with whole Celsius
+        degrees rounds 65 back to 18 °C, which is 64 again.
+        """
+        step = state.attributes.get(ATTR_TARGET_TEMP_STEP)
+        if command.unit != UnitOfTemperature.FAHRENHEIT or not is_number(step):
+            return 0
+        component = self.hass.data.get(DATA_COMPONENT)
+        entity = component.get_entity(command.entity_id) if component is not None else None
+        # Home Assistant before 2026.12 has only the second name
+        unit = getattr(entity, "native_temperature_unit", None) or getattr(
+            entity, "temperature_unit", None
+        )
+        return ceil(step * 1.8) if unit == UnitOfTemperature.CELSIUS else 0
+
+    def _service_call(
+        self, frame: Mapping[str, Any]
+    ) -> tuple[str, str, dict[str, Any], _Sent | None]:
         device_key = str(frame.get("deviceKey"))
         command_key = str(frame.get("commandKey"))
         device = self.catalog.device(device_key) if self.catalog else None
@@ -610,7 +679,94 @@ class HaBridge:
         if command.unit not in (None, self.hass.config.units.temperature_unit):
             # The catalog is still in the old unit; Home Assistant would read the number in its new
             raise CommandError("the temperature unit changed")
-        return command.domain, command.service, command.service_data(frame.get("value"), state)
+        if not command.by:
+            # An "off" or a colour, say: what the sliders sent is no longer what the entity has
+            self._sent.pop(device_key, None)
+        by = frame.get("by")
+        if by is None:
+            data = command.service_data(frame.get("value"), state)
+        else:
+            last = self._sent.get(device_key, {}).get(command_key)
+            value = changed(
+                command,
+                by,
+                state,
+                last.present(state, self._clock()) if last else None,
+                self._least_step(command, state),
+            )
+            data = {
+                "entity_id": command.entity_id,
+                str(command.value_field): service_value(command, value),
+            }
+        sent = None
+        if (value_sent := sent_value(command, data)) is not None:
+            sliders = self._sent.setdefault(device_key, {})
+            if (earlier := sliders.get(command_key)) is not None:
+                earlier.earlier = None
+            sent = sliders[command_key] = _Sent(value_sent, state, self._clock(), earlier)
+        if command.kind == KIND_SLIDER or command.command_class == "step":
+            self._commanded[device_key] = None
+        else:
+            # A player may say off, its old on once more, then off: gathered for 2 s it says so
+            # once. The Hub takes an on after an off for somebody who switched it on again
+            self._commanded.pop(device_key, None)
+        return command.domain, command.service, data, sent
+
+
+@dataclass
+class _Sent:
+    """A slider's value sent last, in its own unit."""
+
+    value: float
+    state: State
+    """The entity's state when it was sent."""
+    at: float | None
+    """When it was sent, then when its call returned; None once the call failed."""
+    earlier: _Sent | None = None
+    """The one before, which counts again when this one's call fails."""
+
+    def failed(self) -> None:
+        """Count from the value before it, if any."""
+        if self.earlier is None:
+            self.at = None
+        else:
+            self.value, self.state, self.at = (
+                self.earlier.value,
+                self.earlier.state,
+                self.earlier.at,
+            )
+
+    def _on_its_way(self, state: State, since: float) -> bool:
+        """Return whether a cover still moves to this value, sent `since` seconds ago.
+
+        Its position is only where it is now. One that set off later, or is past the value and
+        still goes on, goes where somebody else sent it.
+        """
+        if state.domain != "cover" or state.state not in (CoverState.OPENING, CoverState.CLOSING):
+            return False
+        if since - (dt_util.utcnow() - state.last_changed).total_seconds() >= COUNT_FROM_SENT:
+            return False
+        position = state.attributes.get("current_position")
+        if not is_number(position):
+            return True
+        opening = state.state == CoverState.OPENING
+        return position <= self.value if opening else position >= self.value
+
+    def present(self, state: State, now: float) -> float | None:
+        """Return the value a step counts from while the entity may still show an older one."""
+        if self.at is None:
+            return None
+        since = now - self.at
+        if since >= COUNT_FROM_SENT and not self._on_its_way(state, since):
+            return None
+        if (
+            state.domain in ("fan", "light")
+            and state.state == STATE_OFF
+            and state.last_changed != self.state.last_changed
+        ):
+            # Switched off since, by anyone, which counts as 0: "-" must not switch it on again
+            return None
+        return self.value
 
 
 class _Result:

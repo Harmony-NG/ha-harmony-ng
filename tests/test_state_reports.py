@@ -26,8 +26,9 @@ from custom_components.harmony_ng.diagnostics import async_get_config_entry_diag
 from custom_components.harmony_ng.export import ExportDevice
 from custom_components.harmony_ng.pyharmonyng import HarmonyNgConnectionError
 from custom_components.harmony_ng.report import StateReporter, report_text, state_entry
+from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.const import CONF_HOST, CONF_PORT
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import color as color_util
@@ -1135,6 +1136,134 @@ async def test_only_what_the_hub_sees_is_sent(
     await hass.async_block_till_done()
     assert reporter(entry)._due == clock[0] + 30
     hass.states.async_set("media_player.tv", "paused", attributes)
+    await hass.async_block_till_done()
+    assert reporter(entry)._due == clock[0] + 2
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_what_a_key_changed_goes_sooner(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """The first change after a command of the Hub is reported at once, the others as usual."""
+    lamp = add(hass, "light.lamp", capabilities={"supported_color_modes": ["brightness"]})
+    hass.states.async_set("light.lamp", "on", {"brightness": 128})
+
+    def show(brightness: int) -> None:
+        hass.states.async_set("light.lamp", "on", {"brightness": brightness})
+
+    during: list[int] = []
+
+    async def turn_on(_call: ServiceCall) -> None:
+        # Most entities show the new value before their call returns
+        for brightness in during:
+            show(brightness)
+        clock[0] += 5
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    entry = await set_up(hass, bridge_hub, exported=(lamp,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+
+    async def due_after(*changes: int, press: bool = True, wait: float = 0) -> float:
+        """Return in how many seconds a report is due after a key and the lamp's changes."""
+        # As after a report: nothing due but the heartbeat
+        reporter(entry)._cancel_timer()
+        if press:
+            assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+        if reporter(entry)._due is not None:
+            return round(reporter(entry)._due - (clock[0] - 5), 1)
+        clock[0] += wait
+        for brightness in changes:
+            show(brightness)
+        await hass.async_block_till_done()
+        assert reporter(entry)._due is not None
+        return round(reporter(entry)._due - clock[0], 1)
+
+    # During the call, which uses the command up: what comes after it is no answer to the key
+    during[:] = [140]
+    assert await due_after() == 0.2
+    during.clear()
+    assert await due_after(150, press=False) == 2
+    # After the call, once
+    assert await due_after(160) == 0.2
+    assert await due_after(170, press=False) == 2
+    # Too late to be the key's
+    assert await due_after(180, wait=2.9) == 0.2
+    assert await due_after(190, wait=3) == 2
+    # And the Hub gets it
+    reporter(entry)._cancel_timer()
+    clock[0] += 2
+    bridge_hub.last_report_at = None
+    assert (await bridge_hub.command(lamp.id, "brightness", by=10))["ok"] is True
+    show(255)
+    await hass.async_block_till_done()
+    later(hass, 0.3)
+    await until(lambda: len(accepted(bridge_hub)) == 2)
+    assert accepted(bridge_hub)[-1]["states"][0]["level"] == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_the_room_is_not_what_a_key_changed(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """A thermostat that tells the room's temperature first still reports its target soon."""
+    heater = add(hass, "climate.a", features=AC, capabilities=climate_offer(), state="heat")
+
+    async def show(target: float, room: float) -> float:
+        """Return in how many seconds a report is due after a change."""
+        attributes = {"temperature": target, "current_temperature": room, "fan_mode": "low"}
+        hass.states.async_set("climate.a", "heat", attributes)
+        await hass.async_block_till_done()
+        due = reporter(entry)._due
+        assert due is not None
+        return round(due - clock[0], 1)
+
+    async def set_temperature(_call: ServiceCall) -> None:
+        pass
+
+    async def press() -> None:
+        assert (await bridge_hub.command(heater.id, "temperature", value=0.5))["ok"] is True
+
+    hass.services.async_register("climate", "set_temperature", set_temperature)
+    entry = await set_up(hass, bridge_hub, exported=(heater,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+    # The first report after a start has no degrees yet
+    await show(21, 19)
+    later(hass, 2.1)
+    clock[0] += 2.1
+    await until(lambda: len(accepted(bridge_hub)) == 2)
+    await hass.async_block_till_done()
+
+    reporter(entry)._cancel_timer()
+    await press()
+    assert await show(21, 19.5) == 2
+    clock[0] += 0.5
+    assert await show(23, 19.5) == 0.2
+    # Both at once are the key's too
+    reporter(entry)._cancel_timer()
+    await press()
+    assert await show(24, 20) == 0.2
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_power_command_waits_for_its_state_to_settle(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """A player that says off, its old on again, then off must not tell the Hub all three."""
+    player = add(
+        hass, "media_player.tv", features=MediaPlayerEntityFeature.TURN_OFF, state="playing"
+    )
+
+    async def turn_off(_call: ServiceCall) -> None:
+        hass.states.async_set("media_player.tv", "off")
+
+    hass.services.async_register("media_player", "turn_off", turn_off)
+    entry = await set_up(hass, bridge_hub, exported=(player,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+    reporter(entry)._cancel_timer()
+    assert (await bridge_hub.command(player.id, "off"))["ok"] is True
     await hass.async_block_till_done()
     assert reporter(entry)._due == clock[0] + 2
     await hass.config_entries.async_unload(entry.entry_id)
