@@ -17,9 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ha_light_color`; an older Hub gets the same export as before.
 - Export to Harmony-NG: thermostats and air conditioners (`climate` entities). Each becomes a Hub
   device with its target Temperature, a Mode and a Fan select, and On, Off and Toggle, those it
-  has. The state reports tell the Hub the target, the room's temperature, the mode and the fan
-  speed. This needs firmware with the capability `ha_climate`; for an older Hub the export step
-  does not offer them. A remote shows the Temperature greyed until its own firmware is updated too.
+  has. In Fahrenheit the range of the target starts at a whole degree, also when the thermostat's
+  lowest is not one, such as 44.6 °F. The state reports tell the Hub the target, the room's
+  temperature, the mode and the fan speed. This needs firmware with the capability `ha_climate`;
+  for an older Hub the export step does not offer them. A remote shows the Temperature greyed
+  until its own firmware is updated too.
 - Report state to Harmony-NG: a climate entity can tell whether a Hub device is on, for example an
   air conditioner the Hub sends infrared to.
 - The Hub's remote has an `activity_target` attribute: while the Hub starts or stops an activity,

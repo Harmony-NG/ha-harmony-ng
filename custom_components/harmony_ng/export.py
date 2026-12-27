@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 import hashlib
-from math import ceil
+from math import ceil, floor
 import re
 from typing import Any, Final, Self, TypeIs
 
@@ -287,6 +287,18 @@ def degrees_range(value: Any) -> tuple[float, float] | None:
     return (low, high) if low < high else None
 
 
+def _whole_ends(ends: tuple[float, float] | None, unit: str | None) -> tuple[float, float] | None:
+    """Return a range in Fahrenheit from its first whole degree to its last, any other as it is.
+
+    The steps count from the start of the range. A thermostat's 7 °C are 44.6 °F: from there they
+    go to 66.6 and 67.6, never to 67.
+    """
+    if ends is None or unit != UnitOfTemperature.FAHRENHEIT:
+        return ends
+    low, high = ceil(ends[0]), floor(ends[1])
+    return (low, high) if low < high else ends
+
+
 @dataclass(frozen=True, slots=True)
 class Climate:
     """What a climate entity offers. Its temperatures are in `unit`, Home Assistant's."""
@@ -302,11 +314,13 @@ class Climate:
     def from_json(cls, data: Mapping[str, Any]) -> Self:
         """Read it from an entity's capabilities, or as `to_json` stored it: the same names."""
         step = data.get(ATTR_TARGET_TEMP_STEP)
+        unit = str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS)
         modes = tuple(str(mode) for mode in data.get(ATTR_HVAC_MODES) or ())
+        ends = degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP)))
         return cls(
-            range=degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP))),
+            range=_whole_ends(ends, unit),
             step=step if is_number(step) and 0 < step <= MAX_DEGREES else None,
-            unit=str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS),
+            unit=unit,
             modes=tuple(mode for mode in MODE_LABELS if mode in modes),
             fan_modes=tuple(str(mode) for mode in data.get(ATTR_FAN_MODES) or ()),
         )
@@ -523,7 +537,8 @@ class ExportCommand:
         last = int((high - low) / self.step + 1e-6)
         degrees = low + min(round((high - low) * value / self.step), last) * self.step
         attributes = state.attributes if state is not None else {}
-        now = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
+        ends = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
+        now = _whole_ends(ends, self.unit)
         if now is not None and attributes.get(ATTR_TEMPERATURE_UNIT, self.unit) == self.unit:
             degrees = min(max(degrees, now[0]), now[1])
         return _degrees(degrees)
