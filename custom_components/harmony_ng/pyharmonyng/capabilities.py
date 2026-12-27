@@ -34,6 +34,8 @@ CAP_HA_LIGHT_COLOR: Final = "ha_light_color"
 CAP_HA_CLIMATE: Final = "ha_climate"
 """Climate entities: a slider with `step` and `unit`, the state fields `mode`, `fan_mode` and
 `temperature` (API.md 12.2, 13.4)."""
+CAP_HA_VALUE_BY: Final = "ha_value_by"
+"""Keys that change a slider by a step: `by` in the catalog and in `ha_command` (API.md 12.4)."""
 
 ALL_CAPABILITIES: Final = frozenset(
     {
@@ -53,5 +55,6 @@ ALL_CAPABILITIES: Final = frozenset(
         CAP_DEVICE_STATE_REPORTS,
         CAP_HA_LIGHT_COLOR,
         CAP_HA_CLIMATE,
+        CAP_HA_VALUE_BY,
     }
 )
