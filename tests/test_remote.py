@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -74,6 +75,39 @@ async def test_queued_activity(
     assert hass.states.get(ENTITY).attributes["activity_queued"] == "999"
     fake_transport.push({**starting, "seq": 63, "state": 3, "activity": "-1", "queued": None})
     assert hass.states.get(ENTITY).attributes["activity_queued"] is None
+
+
+async def test_target_activity(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    """The activity a transition goes to, while the current one is still the one before it."""
+
+    def push(seq: int, state: int, activity: str, **fields: str) -> dict[str, Any]:
+        fake_transport.push(
+            {"type": "activity_state", "seq": seq, "ts": 0, "state": state, "activity": activity}
+            | fields
+        )
+        return hass.states.get(ENTITY).attributes
+
+    assert hass.states.get(ENTITY).attributes["activity_target"] is None
+    attributes = push(60, 1, "-1", target="123456")
+    assert attributes["activity_target"] == "Watch TV"
+    assert attributes["current_activity"] == POWER_OFF_ACTIVITY.name
+    # Another request takes over the running transition: only the target changes
+    attributes = push(61, 1, "-1", target="234567")
+    assert attributes["activity_target"] == "Listen to Music"
+    attributes = push(62, 2, "234567")
+    assert attributes["activity_target"] is None
+    assert attributes["current_activity"] == "Listen to Music"
+    attributes = push(63, 3, "234567", target="-1")
+    assert attributes["activity_target"] == POWER_OFF_ACTIVITY.name
+    assert attributes["current_activity"] == "Listen to Music"
+    # An id the inventory does not know yet is shown as is
+    assert push(64, 1, "-1", target="999")["activity_target"] == "999"
+    # Older firmware tells no target
+    attributes = push(65, 1, "-1")
+    assert attributes["activity_starting"] is True
+    assert attributes["activity_target"] is None
 
 
 async def test_turn_on_and_off(

@@ -115,6 +115,10 @@ class HarmonyNgClient:
   only the queue changes), the snapshot and the retained MQTT `activity_state`: the id, `-1` for power off, `null`
   when none. `ActivityState.queued` holds it (`None` also on firmware without the queue), and the Hub's remote shows
   it as `activity_queued` (2.7). Firmware without the queue still answers `409`, which stays `HarmonyNgBusyError`.
+- While an activity starts or stops, `activity` is still the one before it. Firmware with the capability
+  `activity_target` (harmony-ng PR #1206) adds `target` in the same places: the id the Hub goes to, `-1` for a power
+  off, left out while no transition runs. The event comes again when another request takes over the transition.
+  `ActivityState.target_id` holds it, else `None`, and the Hub's remote shows it as `activity_target` (2.7).
 - `get_status` raises `HarmonyNgUnsupportedError` when the reply has no `hub_id` or an `api_version`
   below `MIN_API_VERSION` (firmware before milestone 1) and exposes `HubStatus.capabilities` as a
   frozenset of strings.
@@ -433,7 +437,7 @@ the address lowercased and colons removed.
 
 | Platform | Key | Owner | Category | Device class / options | Value and attributes | Availability beyond connected |
 | --- | --- | --- | --- | --- | --- | --- |
-| remote | `remote` (name None) | Hub | none | `RemoteEntityFeature.ACTIVITY` | `is_on` = activity not `-1`; attributes `current_activity` (name; `PowerOff` while off, as core), `activity_list` (without PowerOff), `last_activity`, `activity_starting`, `activity_queued` (as built: the activity the Hub starts when the running transition completes, `PowerOff` for a power off, null when none), `devices_list`; `turn_on` with `activity` by name or id, else the default activity; `turn_off` = power off; `send_command` runs each command as press, hold `hold_secs`, release, `num_repeats` times, `delay_secs` between | always |
+| remote | `remote` (name None) | Hub | none | `RemoteEntityFeature.ACTIVITY` | `is_on` = activity not `-1`; attributes `current_activity` (name; `PowerOff` while off, as core), `activity_list` (without PowerOff), `last_activity`, `activity_starting`, `activity_target` (the activity the running transition goes to, `PowerOff` for a power off, null when none runs or the firmware does not tell it), `activity_queued` (as built: the activity the Hub starts when the running transition completes, `PowerOff` for a power off, null when none), `devices_list`; `turn_on` with `activity` by name or id, else the default activity; `turn_off` = power off; `send_command` runs each command as press, hold `hold_secs`, release, `num_repeats` times, `delay_secs` between | always |
 | select | `activity` | Hub | none | options `PowerOff` plus activity names, as core (the Hub's own PowerOff entry left out) | current activity; selecting `PowerOff` powers off | always |
 | sensor | `activity_state` | Hub | diagnostic | enum `idle`, `starting`, `running`, `stopping` | `ActivityState.state` | always |
 | sensor | `firmware` | Hub | diagnostic | none | `version` | always |
@@ -706,17 +710,20 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more, and that without one: in
   Fahrenheit Home Assistant rounds to whole degrees and leaves `target_temp_step` in the entity's own unit. It rounds
   the limits too, so Home Assistant before 2026.12 may refuse a value at the very end of a range when the entity's own
-  unit is another. Such an entity may also round a single step back to where it was. The value goes to
+  unit is another. Such an entity may also round a single step back to where it was. A range in Fahrenheit goes from
+  its first whole degree to its last: the steps count from its start, and from 44.6 °F (7 °C, on an entity that shows
+  tenths) none would be a whole degree. The value goes to
   `climate.set_temperature` as the nearest step from the range's start, held to the `min_temp` and `max_temp` of the
-  entity's state. `mode` is a select of the entity's HVAC modes (Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in
-  this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for `set_fan_mode`, with the limits of a media
-  player's sources; neither exists with a single option. Some entities offer less in some modes (a narrower range, other
-  fan speeds). What one offered stays in its profile (past 16 fan modes the oldest it no longer offers go), so the
-  catalog does not change with the mode, and the range a remote shows is the one its values are read in; taking the
-  entity out of the export forgets it. The profile takes a mode's offer as soon as the state changes, so a mode left
-  again before the next catalog counts too. A range is in the unit of the entity's state (`temperature_unit`); ranges in
-  two units are never joined, and after a change of Home Assistant's unit a temperature is refused until the catalog has
-  the new one. Presets, swing, humidity and `target_temp_low` with `target_temp_high` are not exported.
+  entity's state, in Fahrenheit to the whole degrees within them. `mode` is a select of the entity's HVAC modes (Off,
+  Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for
+  `set_fan_mode`, with the limits of a media player's sources; neither exists with a single option. Some entities offer
+  less in some modes (a narrower range, other fan speeds). What one offered stays in its profile (past 16 fan modes the
+  oldest it no longer offers go), so the catalog does not change with the mode, and the range a remote shows is the one
+  its values are read in; taking the entity out of the export forgets it. The profile takes a mode's offer as soon as
+  the state changes, so a mode left again before the next catalog counts too. A range is in the unit of the entity's
+  state (`temperature_unit`); ranges in two units are never joined, and after a change of Home Assistant's unit a
+  temperature is refused until the catalog has the new one. Presets, swing, humidity and `target_temp_low` with
+  `target_temp_high` are not exported.
 - **Steps.** On a Hub with `ha_value_by`, every slider but a light's colour carries `by: true`, and an `ha_command` for
   it may have `by` instead of `value`: how much to change it, in percent, in kelvin for a light's white or in the `unit`
   of a target. `change.py` adds it to the present value of the entity's state and holds the sum to the slider's range (a

@@ -71,6 +71,7 @@
         'queued': None,
         'sending': False,
         'state': <ActivityStatus.IDLE: 'idle'>,
+        'target_id': None,
       }),
       'bt': dict({
         'connected': True,

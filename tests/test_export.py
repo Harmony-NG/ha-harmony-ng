@@ -478,6 +478,46 @@ async def test_a_range_that_is_no_whole_number_of_steps(
     assert target.service_data(7 / (high - 16), None)["temperature"] == 23
 
 
+@pytest.mark.parametrize(
+    ("ends", "expected"),
+    [
+        ((44.6, 95), (45, 95)),
+        ((45, 95), (45, 95)),
+        ((60.8, 86.9), (61, 86)),
+        ((-0.4, 50), (0, 50)),
+        # No two whole degrees within it: as it is
+        ((60.2, 61.4), (60.2, 61.4)),
+    ],
+)
+def test_a_range_in_fahrenheit_has_whole_ends(
+    ends: tuple[float, float], expected: tuple[float, float]
+) -> None:
+    """The steps count from the range's start: from 44.6 they would never reach 67."""
+    offer = {"min_temp": ends[0], "max_temp": ends[1], "temperature_unit": "°F"}
+    climate = Climate.from_json(offer)
+    assert climate.range == expected
+    assert Climate.from_json(climate.to_json()) == climate
+    assert Climate.from_json({**offer, "temperature_unit": "°C"}).range == ends
+
+
+async def test_a_thermostat_in_fahrenheit_goes_to_whole_degrees(hass: HomeAssistant) -> None:
+    """One that starts at 44.6 °F (7 °C) can be set to every whole degree it takes."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    offer = climate_offer(min_temp=44.6, max_temp=95, target_temp_step=0.5)
+    entity = add(hass, "climate.a", features=AC, capabilities=offer, state="heat")
+    target = build(hass, entity).devices[0].command("temperature")
+    assert target is not None
+    assert (target.range, target.step, target.unit) == ((45, 95), 1, "°F")
+    for degrees in range(45, 96):
+        value = round((degrees - 45) / 50 * 1000) / 1000
+        assert target.service_data(value, hass.states.get("climate.a"))["temperature"] == degrees
+    # In a mode that takes less, also to a whole degree
+    limits = {"min_temp": 60.8, "max_temp": 85.1, "temperature_unit": "°F"}
+    cool = State("climate.a", "cool", limits)
+    assert target.service_data(0, cool)["temperature"] == 61
+    assert target.service_data(1, cool)["temperature"] == 85
+
+
 async def test_a_last_step_that_comes_out_just_below(hass: HomeAssistant) -> None:
     """16.8 / 0.6 is just below 28 in floating point: the range's end is a step all the same."""
     offer = climate_offer(min_temp=16, max_temp=32.8, target_temp_step=0.6)
