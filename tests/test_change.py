@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from math import ceil
+import time
 from typing import Any
 
 import pytest
@@ -263,6 +264,37 @@ async def test_switched_off_since(
     assert await press(10) == 30
     hass.states.async_set("light.lamp", "off", {"brightness": None})
     assert await press(-10) == 0
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_cover_on_its_way(hass: HomeAssistant, bridge_hub: FakeBridgeHub) -> None:
+    """A press counts from where the cover goes, not from where it is, until it stops."""
+    cover = add(hass, "cover.blind", features=CoverEntityFeature.SET_POSITION, state="open")
+    calls = async_mock_service(hass, "cover", "set_cover_position")
+    entry = await set_up(hass, bridge_hub, cover)
+    await acked(entry)
+    now = [100.0]
+    bridge(entry)._clock = lambda: now[0]
+
+    async def press(by: int, state: str, position: int, *, since: float, wait: float = 0) -> int:
+        """Press `wait` seconds after the last press, with the cover in `state` for `since`."""
+        now[0] += wait
+        hass.states.async_remove("cover.blind")
+        hass.states.async_set(
+            "cover.blind", state, {"current_position": position}, timestamp=time.time() - since
+        )
+        assert (await bridge_hub.command(cover.id, "position", by=by))["ok"] is True
+        return calls[-1].data["position"]
+
+    assert await press(30, "open", 20, since=60) == 50
+    # It set off a second after that press
+    assert await press(5, "opening", 36, since=4, wait=5) == 55
+    # Already on its way when that was sent
+    assert await press(-5, "opening", 48, since=8, wait=4) == 50
+    # It stopped
+    assert await press(10, "open", 49, since=1, wait=4) == 59
+    # It set off again long after that press: somebody else sent it
+    assert await press(10, "closing", 40, since=5, wait=15) == 50
     await hass.config_entries.async_unload(entry.entry_id)
 
 

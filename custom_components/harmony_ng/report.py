@@ -286,6 +286,11 @@ def state_entry(
     return entry
 
 
+def _only_room(last: Mapping[str, Any] | None, entry: Mapping[str, Any]) -> bool:
+    """Return whether only the room's temperature changed, which no command sets."""
+    return last is not None and {**last, "temperature": None} == {**entry, "temperature": None}
+
+
 @callback
 def _is_rename(data: er.EventEntityRegistryUpdatedData) -> bool:
     """Return whether the registry event is an entity id that changed."""
@@ -482,9 +487,14 @@ class StateReporter:
             if source.entity_id != entity_id:
                 continue
             entry = self._entry(hub_id, source, event.data["new_state"])
-            if self._last_entries.get(hub_id) != entry:
+            last = self._last_entries.get(hub_id)
+            if last != entry:
                 device = source.device
-                commanded = device is not None and self.bridge.async_take_commanded(device.key)
+                commanded = (
+                    device is not None
+                    and not _only_room(last, entry)
+                    and self.bridge.async_take_commanded(device.key)
+                )
                 self._schedule(AFTER_COMMAND if commanded else COALESCE)
                 return
 

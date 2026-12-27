@@ -1164,6 +1164,50 @@ async def test_what_a_key_changed_goes_sooner(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_the_room_is_not_what_a_key_changed(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
+) -> None:
+    """A thermostat that tells the room's temperature first still reports its target soon."""
+    heater = add(hass, "climate.a", features=AC, capabilities=climate_offer(), state="heat")
+
+    async def show(target: float, room: float) -> float:
+        """Return in how many seconds a report is due after a change."""
+        attributes = {"temperature": target, "current_temperature": room, "fan_mode": "low"}
+        hass.states.async_set("climate.a", "heat", attributes)
+        await hass.async_block_till_done()
+        due = reporter(entry)._due
+        assert due is not None
+        return round(due - clock[0], 1)
+
+    async def set_temperature(_call: ServiceCall) -> None:
+        pass
+
+    async def press() -> None:
+        assert (await bridge_hub.command(heater.id, "temperature", value=0.5))["ok"] is True
+
+    hass.services.async_register("climate", "set_temperature", set_temperature)
+    entry = await set_up(hass, bridge_hub, exported=(heater,))
+    entry.runtime_data.bridge._clock = lambda: clock[0]
+    await answered(entry, bridge_hub, 1)
+    # The first report after a start has no degrees yet
+    await show(21, 19)
+    later(hass, 2.1)
+    clock[0] += 2.1
+    await until(lambda: len(accepted(bridge_hub)) == 2)
+    await hass.async_block_till_done()
+
+    reporter(entry)._cancel_timer()
+    await press()
+    assert await show(21, 19.5) == 2
+    clock[0] += 0.5
+    assert await show(23, 19.5) == 0.2
+    # Both at once are the key's too
+    reporter(entry)._cancel_timer()
+    await press()
+    assert await show(24, 20) == 0.2
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_a_power_command_waits_for_its_state_to_settle(
     hass: HomeAssistant, bridge_hub: FakeBridgeHub, clock: list[float]
 ) -> None:

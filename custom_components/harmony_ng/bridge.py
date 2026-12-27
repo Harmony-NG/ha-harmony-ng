@@ -17,6 +17,7 @@ import time
 from typing import Any, Final
 
 from homeassistant.components.climate.const import ATTR_TARGET_TEMP_STEP, DATA_COMPONENT
+from homeassistant.components.cover import CoverState
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     EVENT_CORE_CONFIG_UPDATE,
@@ -34,6 +35,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .change import changed, sent_value, service_value
 from .const import (
@@ -736,7 +738,14 @@ class _Sent:
 
     def present(self, state: State, now: float) -> float | None:
         """Return the value a step counts from while the entity may still show an older one."""
-        if self.at is None or now - self.at >= COUNT_FROM_SENT:
+        if self.at is None:
+            return None
+        since = now - self.at
+        if state.domain == "cover" and state.state in (CoverState.OPENING, CoverState.CLOSING):
+            # On its way to this value: its position is only where it is now. One that set off later
+            # goes where somebody else sent it
+            since -= (dt_util.utcnow() - state.last_changed).total_seconds()
+        if since >= COUNT_FROM_SENT:
             return None
         if (
             state.domain in ("fan", "light")
