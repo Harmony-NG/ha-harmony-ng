@@ -734,12 +734,13 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   sent last, as the state may still be the old one, and for a cover on its way there until it stops or is past it
   (somebody else sent it further; before that the state does not show it). A change made elsewhere in those 3 s does not
   count, nor does a limit Home Assistant does not tell, such as a player's own highest volume: quick presses add up past
-  it, and as many the other way do nothing. After 3 s without a press the state counts again. The step is a whole number
-  of the entity's own steps, at least one: 1 %, 1 K, the target's `step`, or a fan's `percentage_step`. Home Assistant
-  does not tell a player's or a lamp's own steps, so a small `by` can be less than one of them. A light's brightness and
-  a fan that are off count as 0, also when they went off after the value sent last. Nothing is called and the result is
-  an error without a present value, for a target or a white past the end of the range that the step would move the other
-  way, for a `by` that is 0 or no number, and for a command without the mark.
+  it, and as many the other way do nothing. After 3 s without a press the state counts again. A step of 1 °C or more
+  counts from the step a thermostat in Fahrenheit was set to (21, not 21.1), as the state report tells it. The step is a
+  whole number of the entity's own steps, at least one: 1 %, 1 K, the target's `step`, or a fan's `percentage_step`.
+  Home Assistant does not tell a player's or a lamp's own steps, so a small `by` can be less than one of them. A light's
+  brightness and a fan that are off count as 0, also when they went off after the value sent last. Nothing is called and
+  the result is an error without a present value, for a target or a white past the end of the range that the step would
+  move the other way, for a `by` that is 0 or no number, and for a command without the mark.
 - **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
   when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
   one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned

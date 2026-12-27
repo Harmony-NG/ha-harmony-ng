@@ -199,7 +199,7 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _as_sent(degrees: float, own_step: Any, target: ExportCommand) -> float:
+def as_sent(degrees: float, own_step: Any, target: ExportCommand) -> float:
     """Return the step that a thermostat in whole degrees Fahrenheit shows as `degrees`.
 
     It takes 21 °C as 70 °F, and Home Assistant shows 21.1. From between two steps a remote goes
@@ -238,7 +238,7 @@ def _climate(state: State, device: ExportDevice) -> dict[str, Any]:
         low, high = target.range
         degrees = attributes.get(ATTR_TEMPERATURE)
         if is_number(degrees):
-            degrees = _as_sent(degrees, attributes.get(ATTR_TARGET_TEMP_STEP), target)
+            degrees = as_sent(degrees, attributes.get(ATTR_TARGET_TEMP_STEP), target)
             # One outside the range, such as a frost target, is shown at its end: "+" and "-" go on
             # from there
             fields["level"] = _fraction(min(max(degrees, low), high) - low, high - low)
