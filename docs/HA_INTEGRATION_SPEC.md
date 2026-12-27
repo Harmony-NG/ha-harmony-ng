@@ -706,15 +706,18 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   select: those of 1 to 31 bytes without `<`, `>` or control characters, distinct, the first 16.
 - **Climate.** Only for a Hub with `ha_climate`: an older one refuses the whole catalog for the fields below, so the
   entities are left out, and the options flow does not offer them. `temperature` is a slider (`stateField` `level`,
-  `range` from `min_temp` to `max_temp`, `step`, `unit` Home Assistant's), for an entity with `TARGET_TEMPERATURE`.
-  `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more, and that without one: in
-  Fahrenheit Home Assistant rounds to whole degrees and leaves `target_temp_step` in the entity's own unit. It rounds
-  the limits too, so Home Assistant before 2026.12 may refuse a value at the very end of a range when the entity's own
-  unit is another. Such an entity may also round a single step back to where it was. A range in Fahrenheit goes from
-  its first whole degree to its last: the steps count from its start, and from 44.6 °F (7 °C, on an entity that shows
-  tenths) none would be a whole degree. The value goes to
-  `climate.set_temperature` as the nearest step from the range's start, held to the `min_temp` and `max_temp` of the
-  entity's state, in Fahrenheit to the whole degrees within them. `mode` is a select of the entity's HVAC modes (Off,
+  `range` within `min_temp` and `max_temp`, `step`, `unit` Home Assistant's), for an entity with `TARGET_TEMPERATURE`.
+  `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more (1 °C for steps of 0.2,
+  whose 0.6 goes past most whole degrees), and 0.5 °C or 1 °F without one: in Fahrenheit Home Assistant rounds to whole
+  degrees and leaves `target_temp_step` in the entity's own unit. It rounds the limits too, so Home Assistant before
+  2026.12 may refuse a value at the very end of a range when the entity's own unit is another. Such an entity may also
+  round a single step back to where it was. `range` goes from the first multiple of `step` within the limits to the
+  last, as Home Assistant's own dial goes, but without its stops at limits that are no whole step: 45 °F (7.2 °C) cannot
+  be chosen. The steps count from its start, and Home Assistant shows the limits of an entity in the other unit in
+  tenths: from 7.2 °C (45 °F) or 44.6 °F (7 °C) steps of 1 would never be a whole degree. Limits without two such
+  multiples between them stay the range. A target past an end of the range, such as the lowest of such an entity, is
+  told as that end. The value goes to `climate.set_temperature` as the nearest step from the range's start, held to the
+  `min_temp` and `max_temp` of the entity's state, by the same rule. `mode` is a select of the entity's HVAC modes (Off,
   Heat, Cool, Heat/Cool, Auto, Dry, Fan only, in this order) for `set_hvac_mode`, `fan_mode` one of its `fan_modes` for
   `set_fan_mode`, with the limits of a media player's sources; neither exists with a single option. Some entities offer
   less in some modes (a narrower range, other fan speeds). What one offered stays in its profile (past 16 fan modes the
@@ -727,16 +730,17 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
 - **Steps.** On a Hub with `ha_value_by`, every slider but a light's colour carries `by: true`, and an `ha_command` for
   it may have `by` instead of `value`: how much to change it, in percent, in kelvin for a light's white or in the `unit`
   of a target. `change.py` adds it to the present value of the entity's state and holds the sum to the slider's range (a
-  target also to the `min_temp` and `max_temp` of the state). For 3 s it counts from the value it sent last, as the
-  state may still be the old one, and for a cover on its way there until it stops or is past it (somebody else sent it
-  further; before that the state does not show it). A change made elsewhere in those 3 s does not count, nor does a
-  limit Home Assistant does not tell, such as a player's own highest volume: quick presses add up past it, and as many
-  the other way do nothing. After 3 s without a press the state counts again. The step is a whole number of the entity's
-  own steps, at least one: 1 %, 1 K, the target's `step`, or a fan's `percentage_step`. Home Assistant does not tell a
-  player's or a lamp's own steps, so a small `by` can be less than one of them. A light's brightness and a fan that are
-  off count as 0, also when they went off after the value sent last. Nothing is called and the result is an error
-  without a present value, for a target or a white past the end of the range that the step would move the other way, for
-  a `by` that is 0 or no number, and for a command without the mark.
+  target also to the whole steps within the `min_temp` and `max_temp` of the state). For 3 s it counts from the value it
+  sent last, as the state may still be the old one, and for a cover on its way there until it stops or is past it
+  (somebody else sent it further; before that the state does not show it). A change made elsewhere in those 3 s does not
+  count, nor does a limit Home Assistant does not tell, such as a player's own highest volume: quick presses add up past
+  it, and as many the other way do nothing. After 3 s without a press the state counts again. A step of 1 °C or more
+  counts from the step a thermostat in Fahrenheit was set to (21, not 21.1), as the state report tells it. The step is a
+  whole number of the entity's own steps, at least one: 1 %, 1 K, the target's `step`, or a fan's `percentage_step`.
+  Home Assistant does not tell a player's or a lamp's own steps, so a small `by` can be less than one of them. A light's
+  brightness and a fan that are off count as 0, also when they went off after the value sent last. Nothing is called and
+  the result is an error without a present value, for a target or a white past the end of the range that the step would
+  move the other way, for a `by` that is 0 or no number, and for a command without the mark.
 - **Names.** The entity's own registry `name` is used alone: one the user set, or the one Home Assistant keeps
   when the user renames the entity's device (since registry 1.24 a stored name never holds the device's). Without
   one the device name follows Home Assistant's full name (the device's name, then the entity's). Either is cleaned
@@ -846,9 +850,13 @@ The integration reports the state of Home Assistant entities to the Hub, as Harm
   saturation of 50 % at most, may be 25 away: a white from another app is seldom exactly one Home Assistant mixes
   (WLED's warm white is 18 away). An `rgbww` light with only its white channels on is always told as a white.
   A climate entity is `off` in the mode `off` and `on` in any other. An exported one also gives `level` (the target
-  within the `range` of the catalog, at its end when it is outside), `temperature` (the room's, to a tenth, in the
-  unit of the Temperature slider and only with it), `mode` and `fan_mode` (each one of the select's options). A plain
-  Hub device mapped to a climate entity gets the power alone.
+  within the `range` of the catalog, at its end when it is outside), `temperature` (the room's, to a tenth, in the unit
+  of the Temperature slider and only with it), `mode` and `fan_mode` (each one of the select's options). A plain Hub
+  device mapped to a climate entity gets the power alone. In Celsius the target of an entity that works in whole degrees
+  Fahrenheit is told as the step it was set to: 21 °C become 70 °F, which Home Assistant shows as 21.1, and from between
+  two steps a remote's `-` would send 21 again. The state does not tell the entity's own unit, so one that works in
+  Celsius is taken for such an entity too when its target is such a value, unless its own steps are finer than the
+  slider's.
   Text loses control characters (U+0000 to U+001F, U+007F to U+009F) and is cut to 63 or
   32 bytes on a character boundary. A value out of range or of the wrong type is left out rather than sent, since the
   Hub would reject the whole entry. An exported device's `input` is sent only when it is one of its select's options,

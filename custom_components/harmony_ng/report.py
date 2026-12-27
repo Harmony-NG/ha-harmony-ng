@@ -23,7 +23,12 @@ import re
 import time
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE, ATTR_FAN_MODE, HVACMode
+from homeassistant.components.climate import (
+    ATTR_CURRENT_TEMPERATURE,
+    ATTR_FAN_MODE,
+    ATTR_TARGET_TEMP_STEP,
+    HVACMode,
+)
 from homeassistant.components.light import (
     ATTR_COLOR_MODE,
     ATTR_COLOR_TEMP_KELVIN,
@@ -37,11 +42,12 @@ from homeassistant.components.light import (
     color_temp_supported,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE
+from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, UnitOfTemperature
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util.color import color_hs_to_RGB, color_temperature_to_hs
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import CONF_STATE_ENTITIES, DOMAIN, ISSUE_STATE_REPORTS_REFUSED
 from .coordinator import HarmonyNgCoordinator
@@ -51,6 +57,7 @@ from .export import (
     MIN_DEGREES,
     MIXED_WHITE,
     MODE_LABELS,
+    ExportCommand,
     ExportDevice,
     is_number,
     kelvin_range,
@@ -192,6 +199,27 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def as_sent(degrees: float, own_step: Any, target: ExportCommand) -> float:
+    """Return the step that a thermostat in whole degrees Fahrenheit shows as `degrees`.
+
+    It takes 21 °C as 70 °F, and Home Assistant shows 21.1. From between two steps a remote goes
+    to the nearer one first: "-" would send 21 again, and nothing would change. An entity whose
+    own steps are finer than those of the slider can be at 21.1 itself, so that stays. The state
+    does not tell the entity's own unit: one in Celsius at such a value, and without finer steps,
+    is taken for one in Fahrenheit.
+    """
+    if target.range is None or target.step is None or target.unit != UnitOfTemperature.CELSIUS:
+        return degrees
+    if is_number(own_step) and own_step < target.step:
+        return degrees
+    low = target.range[0]
+    step = low + round((degrees - low) / target.step) * target.step
+    fahrenheit, celsius = UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+    whole = round(TemperatureConverter.convert(step, celsius, fahrenheit))
+    shown = round(TemperatureConverter.convert(whole, fahrenheit, celsius), 1)
+    return step if shown == round(degrees, 1) else degrees
+
+
 def _climate(state: State, device: ExportDevice) -> dict[str, Any]:
     """Return a climate entity's target, mode, fan speed and room temperature (13.4).
 
@@ -210,6 +238,7 @@ def _climate(state: State, device: ExportDevice) -> dict[str, Any]:
         low, high = target.range
         degrees = attributes.get(ATTR_TEMPERATURE)
         if is_number(degrees):
+            degrees = as_sent(degrees, attributes.get(ATTR_TARGET_TEMP_STEP), target)
             # One outside the range, such as a frost target, is shown at its end: "+" and "-" go on
             # from there
             fields["level"] = _fraction(min(max(degrees, low), high) - low, high - low)

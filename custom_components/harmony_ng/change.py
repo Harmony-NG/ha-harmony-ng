@@ -9,6 +9,7 @@ from __future__ import annotations
 from math import ceil
 from typing import Any, Final
 
+from homeassistant.components.climate import ATTR_TARGET_TEMP_STEP
 from homeassistant.components.fan import ATTR_PERCENTAGE, ATTR_PERCENTAGE_STEP
 from homeassistant.components.light import ATTR_BRIGHTNESS, ATTR_COLOR_TEMP_KELVIN
 from homeassistant.components.media_player import ATTR_MEDIA_VOLUME_LEVEL
@@ -16,7 +17,7 @@ from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF
 from homeassistant.core import State
 
 from .export import MIXED_WHITE, CommandError, ExportCommand, is_number
-from .report import state_entry
+from .report import as_sent, state_entry
 
 PERCENT: Final = (0, 100)
 
@@ -83,11 +84,15 @@ def changed(
     if now is None:
         raise CommandError(f"Entity {command.entity_id} tells no present value")
     low, high = command.range or PERCENT
-    start, now = now, min(max(now, low), high)
     speeds = state.attributes.get(ATTR_PERCENTAGE_STEP) if state.domain == "fan" else None
     step = max(speeds, 1) if is_number(speeds) else max(command.step or 1, least)
     # Less than one step would change nothing
     steps = max(round(abs(by) / step), 1) * (1 if by > 0 else -1)
+    if abs(steps * step) >= 1:
+        # From the step the Hub was told: 21 °C on a thermostat in Fahrenheit is shown as 21.1. Half
+        # a degree counts from what is shown: from 23, 73 °F, it would be 22.5, 73 °F again
+        now = as_sent(now, state.attributes.get(ATTR_TARGET_TEMP_STEP), command)
+    start, now = now, min(max(now, low), high)
     if is_number(speeds):
         # A fan with three speeds has 33, 66 and 100 %, each rounded down: the present speed is
         # the next one up from what it tells, and 67 would be the third already

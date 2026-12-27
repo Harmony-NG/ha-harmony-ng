@@ -96,10 +96,20 @@ THIRDS = {"percentage_step": 100 / 3}
         ("temperature", "off", {"temperature": 21.5}, 0.5, 22),
         ("temperature", "heat", {"temperature": 21.5}, 0.1, 22),
         ("temperature", "heat", {"temperature": 31.5}, 1, 32),
+        # 70 °F, set to 21 °C: from 21, the step the Hub was told
+        ("temperature", "heat", {"temperature": 21.1}, 1, 22),
+        ("temperature", "heat", {"temperature": 22.8}, -1, 22),
+        # Set to 18 °C, the lowest it takes now, and shown as 17.8: it stays there, no error
+        ("temperature", "heat", {"temperature": 17.8, "min_temp": 17.8, "max_temp": 32}, -1, 18),
+        # Half a degree from what it shows: 23 and 22.5 are both 73 °F
+        ("temperature", "heat", {"temperature": 22.8}, -0.5, 22.3),
         # A frost target counts from the end of the range, where the slider shows it
         ("temperature", "heat", {"temperature": 7}, 1, 16),
         # What the present mode takes, not the whole range
         ("temperature", "heat", {"temperature": 27.5, "min_temp": 16, "max_temp": 28}, 1, 28),
+        # A mode from 61 to 85 °F: it ends at the last whole step within
+        ("temperature", "heat", {"temperature": 28.5, "min_temp": 16.1, "max_temp": 29.4}, 5, 29),
+        ("temperature", "heat", {"temperature": 18, "min_temp": 16.1, "max_temp": 29.4}, -5, 16.5),
     ],
 )
 async def test_a_step(

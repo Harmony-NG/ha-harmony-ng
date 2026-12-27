@@ -142,7 +142,7 @@ class _Spec:
     color: bool = False
     sources: bool = False
     degrees: bool = False
-    """A climate entity's target temperature, with a range (`Climate.range`)."""
+    """A climate entity's target temperature, with a range (`Climate.export_range`)."""
     modes: bool = False
     fan_modes: bool = False
     state_field: str | None = None
@@ -291,15 +291,22 @@ def degrees_range(value: Any) -> tuple[float, float] | None:
     return (low, high) if low < high else None
 
 
-def _whole_ends(ends: tuple[float, float] | None, unit: str | None) -> tuple[float, float] | None:
-    """Return a range in Fahrenheit from its first whole degree to its last, any other as it is.
+def _is_multiple(value: float, step: float) -> bool:
+    """Return whether `value` is a whole number of steps, up to a rounding error."""
+    return abs(value / step - round(value / step)) < 1e-6
 
-    The steps count from the start of the range. A thermostat's 7 °C are 44.6 °F: from there they
-    go to 66.6 and 67.6, never to 67.
+
+def _on_steps(ends: tuple[float, float] | None, step: float) -> tuple[float, float] | None:
+    """Return a range from the first multiple of `step` in it to the last, as it is without two.
+
+    The steps count from the start of the range, and a thermostat may start at tenths: 45 °F are
+    7.2 °C, 7 °C are 44.6 °F. From there steps of 1 never reach 20 °C or 67 °F.
     """
-    if ends is None or unit != UnitOfTemperature.FAHRENHEIT:
-        return ends
-    low, high = ceil(ends[0]), floor(ends[1])
+    if ends is None:
+        return None
+    # Rounded first: 16.8 / 0.6 comes out just above 28
+    low = _degrees(ceil(round(ends[0] / step, 6)) * step)
+    high = _degrees(floor(round(ends[1] / step, 6)) * step)
     return (low, high) if low < high else ends
 
 
@@ -308,6 +315,7 @@ class Climate:
     """What a climate entity offers. Its temperatures are in `unit`, Home Assistant's."""
 
     range: tuple[float, float] | None = None
+    """The entity's own, whole steps or not: `export_range` is the one the Hub gets."""
     step: float | None = None
     """The entity's own; None when it tells none."""
     unit: str = UnitOfTemperature.CELSIUS
@@ -318,13 +326,11 @@ class Climate:
     def from_json(cls, data: Mapping[str, Any]) -> Self:
         """Read it from an entity's capabilities, or as `to_json` stored it: the same names."""
         step = data.get(ATTR_TARGET_TEMP_STEP)
-        unit = str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS)
         modes = tuple(str(mode) for mode in data.get(ATTR_HVAC_MODES) or ())
-        ends = degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP)))
         return cls(
-            range=_whole_ends(ends, unit),
+            range=degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP))),
             step=step if is_number(step) and 0 < step <= MAX_DEGREES else None,
-            unit=unit,
+            unit=str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS),
             modes=tuple(mode for mode in MODE_LABELS if mode in modes),
             fan_modes=tuple(str(mode) for mode in data.get(ATTR_FAN_MODES) or ()),
         )
@@ -368,7 +374,19 @@ class Climate:
         low, high = self.range or (0, 0)
         least = max(smallest, (high - low) / MAX_STEPS)
         # Rounded first: 0.54 / 0.06 comes out just above 9
-        return min(_degrees(step * ceil(round(least / step, 6))), _degrees(high - low) or smallest)
+        several = _degrees(step * ceil(round(least / step, 6)))
+        if several < 1 and not _is_multiple(1, several) and _is_multiple(1, step):
+            # Steps of 0.2 would make 0.6, which goes past most whole degrees
+            several = 1
+        return min(several, _degrees(high - low) or smallest)
+
+    @property
+    def export_range(self) -> tuple[float, float] | None:
+        """Return the range in whole steps of `export_step`, as Home Assistant's dial goes.
+
+        The dial also stops at a limit that is no whole step, such as 7.2 °C; the range does not.
+        """
+        return _on_steps(self.range, self.export_step)
 
 
 @dataclass(frozen=True, slots=True)
@@ -548,9 +566,10 @@ class ExportCommand:
 
     def within_limits(self, degrees: float, state: State | None) -> float:
         """Return a temperature within what the entity takes now, in its present mode."""
+        assert self.step is not None  # noqa: S101
         attributes = state.attributes if state is not None else {}
         ends = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
-        now = _whole_ends(ends, self.unit)
+        now = _on_steps(ends, self.step)
         if now is not None and attributes.get(ATTR_TEMPERATURE_UNIT, self.unit) == self.unit:
             degrees = min(max(degrees, now[0]), now[1])
         return _degrees(degrees)
@@ -763,7 +782,11 @@ def _commands(
                 scale=spec.scale,
                 toggle_attribute=spec.toggle_attribute,
                 fixed=spec.fixed,
-                range=climate.range if spec.degrees else profile.white if spec.white else None,
+                range=climate.export_range
+                if spec.degrees
+                else profile.white
+                if spec.white
+                else None,
                 step=climate.export_step if spec.degrees else None,
                 unit=climate.unit if spec.degrees else None,
                 by=spec.by and value_by,

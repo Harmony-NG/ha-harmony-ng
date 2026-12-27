@@ -32,6 +32,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import color as color_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
 from .conftest import HUB_ID, FakeTransport
@@ -356,6 +357,44 @@ def test_a_climate_entity(
     assert state_entry("3", state, climate=ac) == bare | fields
     # A plain Hub device, as an air conditioner sent infrared: its power alone
     assert state_entry("3", state) == bare | {"power": fields["power"]}
+
+
+@pytest.mark.parametrize(
+    ("own_step", "unit", "shown", "reported"),
+    [
+        # 70, 73, 75 and 68 °F: what it was set to, 21, 23, 24 and 20 °C
+        (1, "°C", 21.1, 21),
+        (1, "°C", 22.8, 23),
+        (1, "°C", 23.9, 24),
+        (None, "°C", 21.1, 21),
+        # 71 °F, with steps of half a degree
+        (None, "°C", 21.7, 21.5),
+        (1, "°C", 20, 20),
+        # 72.3 °F: no whole degree, so no thermostat in Fahrenheit rounded it
+        (1, "°C", 22.4, 22.4),
+        # One that has tenths of its own can be at 21.1
+        (0.1, "°C", 21.1, 21.1),
+        (1, "°F", 71.1, 71.1),
+        # Its lowest, 45 °F, is out of the range
+        (1, "°C", 7.2, 8),
+    ],
+)
+def test_the_step_a_thermostat_in_fahrenheit_was_set_to(
+    hass: HomeAssistant, own_step: float | None, unit: str, shown: float, reported: float
+) -> None:
+    """From 21.1 a remote's "-" would send 21 again, which comes back as 21.1."""
+    if unit == "°F":
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    limits = {"min_temp": 45, "max_temp": 95} if unit == "°F" else {"min_temp": 7.2, "max_temp": 35}
+    offer = climate_offer(**limits, target_temp_step=own_step)
+    entity = add(hass, "climate.b", features=AC, capabilities=offer, state="heat")
+    device = build(hass, entity).devices[0]
+    target = device.command("temperature")
+    assert target is not None and target.range is not None
+    low, high = target.range
+    attributes = {"temperature": shown, "target_temp_step": own_step, "temperature_unit": unit}
+    entry = state_entry("3", State("climate.b", "heat", attributes), climate=device)
+    assert entry["level"] == pytest.approx((reported - low) / (high - low), abs=0.0006)
 
 
 def test_a_fan_speed_the_hub_refuses(hass: HomeAssistant) -> None:
