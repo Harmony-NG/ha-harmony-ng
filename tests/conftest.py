@@ -197,6 +197,9 @@ class FakeTransport:
     async def rf_sleep(self, slot: int) -> None:
         self._record("rf_sleep", slot)
 
+    async def rf_unpair(self, slot: int) -> None:
+        self._record("rf_unpair", slot)
+
     async def push_config(self) -> None:
         self._record("push_config")
 

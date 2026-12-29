@@ -138,6 +138,11 @@ async def test_commands(client: HarmonyNgClient, hub: FakeHub) -> None:
     await client.bt_disconnect("AA:BB:CC:DD:EE:FF")
     await client.rf_wake(1)
     await client.rf_sleep(0)
+    await client.rf_unpair(2)
+    # None, or 0, would unpair every remote
+    for slot in (0, 7):
+        with pytest.raises(ValueError, match="no RF slot"):
+            await client.rf_unpair(slot)
     await client.push_config()
     await client.activity_help_answer("70321456", on=False)
     assert hub.requests == [
@@ -154,6 +159,7 @@ async def test_commands(client: HarmonyNgClient, hub: FakeHub) -> None:
         ("POST", "/api/bt-disconnect", {"bdaddr": "AA:BB:CC:DD:EE:FF"}),
         ("POST", "/api/rf/wake?slot=1", {}),
         ("POST", "/api/rf/sleep?slot=0", {}),
+        ("POST", "/api/rf/unpair?slot=2", {}),
         ("POST", "/api/rf/push-config", {}),
         ("POST", "/api/activity/help/answer", {"device": "70321456", "on": False}),
     ]

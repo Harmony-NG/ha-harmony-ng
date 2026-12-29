@@ -136,6 +136,9 @@ class HarmonyNgTransport(Protocol):
     async def rf_sleep(self, slot: int) -> None:
         """Put the remote in a slot to sleep."""
 
+    async def rf_unpair(self, slot: int) -> None:
+        """Unpair the remote in a slot."""
+
     async def push_config(self) -> None:
         """Push the configuration to the remotes."""
 

@@ -508,6 +508,23 @@
     "state_reports_refused": {
       "title": "{name} does not take the device state",
       "description": "The Hub refused the device state Home Assistant reports: {error}. When another Home Assistant instance is the Hub's bridge, only it may report; otherwise check that this entry's token is an admin's. The report is sent again with the next change."
+    },
+    "remote_on_two_hubs": {
+      "title": "{remote} is still paired on {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Unpair the remote from the Hub it left",
+            "description": "{remote} is now used with {owner}, but {name} still lists it. Its device and entities in Home Assistant are with {owner}.\n\nSubmit to unpair it from {name}. If the remote is really still used with {name}, close this and press a key on it: it then goes back to {name}."
+          }
+        },
+        "error": {
+          "unpair_failed": "The Hub did not unpair the remote: {error}. It takes this only with the token of an admin account."
+        },
+        "abort": {
+          "not_loaded": "The Hub is not connected. Try again when it is."
+        }
+      }
     }
   }
 }

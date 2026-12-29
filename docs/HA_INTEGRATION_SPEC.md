@@ -97,6 +97,7 @@ class HarmonyNgClient:
                      repeats: int = 1) -> None
     async def rf_wake(self, slot: int) -> None
     async def rf_sleep(self, slot: int) -> None
+    async def rf_unpair(self, slot: int) -> None
     async def push_config(self) -> None                  # "sync remotes"
     async def activity_help(self) -> HelpResult
     async def activity_help_answer(self, device_id: str, *, on: bool) -> None
@@ -224,6 +225,7 @@ custom_components/harmony_ng/
   const.py           DOMAIN, VERSION, keys, capability names, MIN_API_VERSION
   coordinator.py     HarmonyNgCoordinator, HubState
   entity.py          HarmonyNgEntity base, device helpers, remote identity migration
+  owners.py          which Hub a remote belongs to when several list it
   transport/
     __init__.py      HarmonyNgTransport protocol, TransportEvent
     api.py           ApiTransport (pyharmonyng)
@@ -259,6 +261,7 @@ class HarmonyNgTransport(Protocol):
     async def bt_key(self, key: str, action: KeyAction, target: str | None) -> None
     async def rf_wake(self, slot: int) -> None
     async def rf_sleep(self, slot: int) -> None
+    async def rf_unpair(self, slot: int) -> None
     async def push_config(self) -> None
     async def activity_help(self) -> HelpResult
     async def activity_help_answer(self, device_id: str, on: bool) -> None
@@ -418,6 +421,18 @@ new entities, and Home Assistant restores the entity ids, names and areas of the
 `async_remove_config_entry_device` stays for anything the Hub cannot report. Activity buttons are
 unchanged: unavailable once the activity is deleted.
 
+**As built** (1.1.0): a remote is paired with one Hub, but the Hub it was paired with before may go
+on listing it. A device belongs to one config entry, so `owners.py` (one object for all entries)
+gives each `remote_id` one owner, the Hub that heard it last: `link.last_seen_s` of the RF status, or
+a key, which comes without an RF status. The other entries make no device and no entities for it.
+At first the owner is the entry that has the remote's device in the registry. It changes when
+another Hub heard the remote more than 5 s later, when the owner's RF service runs and no longer
+lists it, or when the owner's entry is deleted. An owner that has not heard the remote since it
+started (`last_seen_s` -1, or no such field) keeps it, unless another Hub heard it in the last 10
+minutes. A move first takes the old entry's live entities out, then moves the entities and the
+device in the registries, so ids, names, areas and history stay, then the new entry adds its
+entities. A second device that a release before 1.1.0 made is removed with the move, or as stale.
+
 **As built** (0.1.11): device info applied only when entities were added, so the Hub's
 `sw_version` and `hw_version` after a firmware update, a remote's `sw_version` and a configured
 device renamed on the Hub stayed stale until a reload. On every change of the hub object, the RF
@@ -542,6 +557,7 @@ messages (`exception-translations`).
 | `host_missing` | error | no | an entry migrated from the MQTT transport without a stored host (7.1); asks for Reconfigure, the entry loads without connecting; cleared on the setup that follows |
 | `legacy_enabled` | warning | no | the Hub reports `legacy_enabled`; explains the duplicate entity risk with the core integration |
 | `mqtt_discovery_orphans` | warning | yes | an `mqtt` device still holds the Hub's old discovery entities (recognised by the `_ir_devices` and `_ir_commands` unique id suffixes the old firmware used together); the fix flow names the devices and removes them with their entities on confirm |
+| `remote_on_two_hubs` | warning | yes | a Hub still lists a remote that another Hub has heard since (2.6); one per Hub and remote; the fix flow asks, then unpairs it from the Hub it left, unless that Hub has heard it again meanwhile; needs the token of an admin account |
 
 <!-- pyml enable md013 -->
 

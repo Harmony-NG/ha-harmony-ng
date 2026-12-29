@@ -1,4 +1,6 @@
-"""Repairs: the fix flow that removes the Hub's MQTT discovery device left behind.
+"""Repairs: the fix flows, one for each fixable issue.
+
+The first removes the Hub's MQTT discovery device left behind.
 
 With Home Assistant discovery on (the firmware default) the Hub publishes its own
 MQTT discovery device, and it lives next to this integration's devices on purpose.
@@ -6,6 +8,9 @@ When discovery is turned off the Hub clears its discovery configs and the mqtt
 integration removes the entities, unless Home Assistant missed that moment: then
 the device stays behind. The issue is raised only while the Hub reports discovery
 off, and only for the device whose discovery payload names this Hub.
+
+The second unpairs a remote from a Hub that still lists it after it was paired with another one
+(owners.py raises the issue).
 """
 
 from __future__ import annotations
@@ -15,8 +20,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 
 from .const import DOMAIN, ISSUE_MQTT_DISCOVERY_ORPHANS
+from .pyharmonyng import HarmonyNgError
 
 DATA_HUB_ID = "hub_id"
+DATA_ENTRY_ID = "entry_id"
+DATA_REMOTE_ID = "remote_id"
 
 
 def discovery_identifier(hub_id: str) -> tuple[str, str]:
@@ -101,10 +109,60 @@ class DiscoveryOrphansRepairFlow(RepairsFlow):
         )
 
 
+class UnpairRemoteRepairFlow(RepairsFlow):
+    """Confirm, then unpair a remote from the Hub it left."""
+
+    def __init__(self, entry_id: str, remote_id: str, placeholders: dict[str, str]) -> None:
+        """Remember the Hub, by its config entry, and the remote."""
+        self._entry_id = entry_id
+        self._remote_id = remote_id
+        self._placeholders = placeholders
+
+    async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Go straight to the confirmation."""
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Unpair on confirm, in the slot the remote has by then and only if it is still gone."""
+        from .owners import async_get_owners  # noqa: PLC0415 - it imports this module
+
+        errors: dict[str, str] = {}
+        placeholders = self._placeholders | {"error": ""}
+        if user_input is not None:
+            owners = async_get_owners(self.hass)
+            coordinator = owners.coordinator(self._entry_id)
+            if coordinator is None:
+                return self.async_abort(reason="not_loaded")
+            if not owners.left(self._entry_id, self._remote_id):
+                # Unpaired meanwhile, or back with this Hub
+                return self.async_create_entry(data={})
+            try:
+                for slot in coordinator.remote_slots(self._remote_id):
+                    await coordinator.transport.rf_unpair(slot)
+            except HarmonyNgError as err:
+                errors["base"] = "unpair_failed"
+                placeholders["error"] = str(err)
+            else:
+                return self.async_create_entry(data={})
+        return self.async_show_form(
+            step_id="confirm", errors=errors, description_placeholders=placeholders
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant,
     issue_id: str,
     data: dict[str, str | int | float | None] | None,
 ) -> RepairsFlow:
     """Return the fix flow for a fixable issue of this integration."""
+    if data and DATA_REMOTE_ID in data:
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        placeholders = issue.translation_placeholders if issue is not None else None
+        return UnpairRemoteRepairFlow(
+            str(data[DATA_ENTRY_ID]),
+            str(data[DATA_REMOTE_ID]),
+            placeholders or {},
+        )
     return DiscoveryOrphansRepairFlow(str((data or {}).get(DATA_HUB_ID) or ""))

@@ -273,6 +273,10 @@ class ApiTransport:
         """Put the remote in a slot to sleep."""
         await self._client.rf_sleep(slot)
 
+    async def rf_unpair(self, slot: int) -> None:
+        """Unpair the remote in a slot."""
+        await self._client.rf_unpair(slot)
+
     async def push_config(self) -> None:
         """Push the configuration to the remotes."""
         await self._client.push_config()

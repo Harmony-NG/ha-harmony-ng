@@ -23,7 +23,8 @@ no longer speak the Logitech protocol.
   running harmony-ng with the event bus (`api_version` 2 or newer). Older harmony-ng releases and
   stock Logitech firmware are not supported.
 - RF remotes paired with the Hub: Harmony Elite, Ultimate, Companion and Smart Control. Each remote
-  is a device of its own, identified by its unit id when the remote's firmware reports it.
+  is a device of its own, identified by its unit id when the remote's firmware reports it. With
+  several Hubs, a remote belongs to the one that heard it last.
 - Bluetooth hosts paired with the Hub appear as connectivity sensors.
 
 ## Features
@@ -282,6 +283,9 @@ running, so a restart of that service does not remove anything. A remote paired 
 the entity ids, names and areas it had. A remote that reports its unit id for the first time keeps
 its device and entities: they are re-keyed in place, also without a reload.
 
+With several Hubs, a remote belongs to the one that heard it last. Pair it with another Hub and use
+it there: its device and entities move to that Hub with their names, history and automations.
+
 Device information follows the Hub too: the Hub's firmware version after an update, a remote's
 firmware, model and name, and the name of a device renamed on the Hub appear on the next update.
 A name you set in Home Assistant stays in front.
@@ -320,6 +324,10 @@ A name you set in Home Assistant stays in front.
 - **Repair issue about the Logitech protocol**: the Hub has the legacy protocol enabled, so the
   core Harmony integration can also see it and would create duplicate entities. Disable the
   setting on the Hub or remove the core integration's entry for this Hub.
+- **Repair issue about a remote that is still paired**: the remote is used with another Hub now, but
+  the Hub it was paired with before still lists it, for example because it was off or out of range
+  at the time. Submit the repair to unpair the remote from that Hub. This needs the token of an
+  admin account.
 - **Commands refused as busy**: the Hub is switching activities; wait for it to finish or use
   `harmony_ng.activity_cancel` if it is stuck. Firmware with the activity request queue does not
   refuse an activity start or power off during a switch: it runs the latest one when the switch

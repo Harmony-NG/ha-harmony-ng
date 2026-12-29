@@ -25,6 +25,7 @@ from .const import (
     TRANSPORT_MQTT,
 )
 from .coordinator import HarmonyNgCoordinator
+from .owners import async_get_owners
 from .repairs import entry_issue_id
 from .report import StateReporter
 from .services import async_setup_services
@@ -128,6 +129,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HarmonyNgConfigEntry) ->
         config_entry_id=entry.entry_id, **coordinator.hub_device_info().as_dict()
     )
 
+    # A remote that two Hubs list belongs to the one that heard it last
+    entry.async_on_unload(coordinator.owners.async_add(coordinator))
     # A remote whose unit id arrived while Home Assistant was not running keeps its device
     coordinator.async_migrate_remote_identities()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -156,7 +159,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: HarmonyNgConfigEntry) -
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HarmonyNgConfigEntry) -> None:
-    """Drop what the bridge stored for the entry (its names and profiles)."""
+    """Drop what the bridge stored for the entry, and hand its remotes to a Hub that lists them."""
+    # Before Home Assistant removes the entry's devices
+    async_get_owners(hass).async_entry_removed(entry.entry_id)
     await Store(hass, STORE_VERSION, f"{DOMAIN}.bridge.{entry.entry_id}").async_remove()
 
 
@@ -171,9 +176,8 @@ async def async_remove_config_entry_device(
     identifiers = {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
     if coordinator.hub_id in identifiers:
         return False
-    for rf_slot in coordinator.data.rf.active_slots:
-        if coordinator.remote_identifier(rf_slot.slot) in identifiers:
-            return False
+    if identifiers & coordinator.remote_identities(coordinator.data).keys():
+        return False
     for configured in coordinator.data.inventory.devices:
         if coordinator.child_identifier(configured.id) in identifiers:
             return False

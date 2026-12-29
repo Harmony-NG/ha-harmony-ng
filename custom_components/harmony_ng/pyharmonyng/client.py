@@ -39,6 +39,7 @@ MAX_IR_TIMING_US: Final = 65535
 MIN_IR_FREQUENCY: Final = 20000
 MAX_IR_FREQUENCY: Final = 60000
 MAX_IR_REPEATS: Final = 10
+MAX_RF_SLOTS: Final = 6
 
 
 def _error_message(data: Any, fallback: str) -> str:
@@ -305,6 +306,16 @@ class HarmonyNgClient:
     async def rf_sleep(self, slot: int) -> None:
         """Put the remote in that slot to sleep; slot 0 means every remote."""
         await self._post("/api/rf/sleep", params={"slot": str(slot)})
+
+    async def rf_unpair(self, slot: int) -> None:
+        """Unpair the remote in that slot (admin role).
+
+        Raises:
+            ValueError: the slot is not 1 to 6; the Hub takes any other, or none, for "every remote".
+        """
+        if not 1 <= slot <= MAX_RF_SLOTS:
+            raise ValueError(f"no RF slot {slot}")
+        await self._post("/api/rf/unpair", params={"slot": str(slot)})
 
     async def push_config(self) -> None:
         """Push the configuration to the remotes."""

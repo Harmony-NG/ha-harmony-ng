@@ -151,10 +151,18 @@ def async_add_dynamic_entities[T](
     unsubscribe_check = coordinator.async_add_listener(_check)
     if not rekey:
         return unsubscribe_check
+
+    @callback
+    def _release(remote: str) -> list[HarmonyNgEntity]:
+        # The remote is with another Hub now; if it comes back it gets new entity objects
+        return known.pop(cast("T", remote), [])
+
     unsubscribe_rekey = coordinator.async_add_rekey_listener(_rekey)
+    unsubscribe_release = coordinator.async_add_release_listener(_release)
 
     @callback
     def unsubscribe() -> None:
+        unsubscribe_release()
         unsubscribe_rekey()
         unsubscribe_check()
 
@@ -170,7 +178,8 @@ def async_add_remote_entities(
     """Add the entities of every paired remote, keyed by the remote, not by its slot.
 
     A remote is its unit id, or the Hub id and slot while the Hub has none yet, so a
-    remote swapped into a slot gets a device and entities of its own at once.
+    remote swapped into a slot gets a device and entities of its own at once. One that
+    another Hub heard later gets none here (owners.py).
     """
 
     def _create(coord: HarmonyNgCoordinator, remote: str) -> Iterable[HarmonyNgEntity]:

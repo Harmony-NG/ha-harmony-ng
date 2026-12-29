@@ -58,6 +58,7 @@ ISSUE_BRIDGE_NOT_ADMIN: Final = "bridge_not_admin"
 ISSUE_BRIDGE_OTHER_INSTANCE: Final = "bridge_other_instance"
 ISSUE_BRIDGE_REFUSED: Final = "bridge_refused"
 ISSUE_STATE_REPORTS_REFUSED: Final = "state_reports_refused"
+ISSUE_REMOTE_ON_TWO_HUBS: Final = "remote_on_two_hubs"
 
 # Services
 SERVICE_IR_SEND: Final = "ir_send"

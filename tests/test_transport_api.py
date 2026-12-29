@@ -39,6 +39,7 @@ def client() -> Generator[MagicMock]:
             "bt_disconnect",
             "rf_wake",
             "rf_sleep",
+            "rf_unpair",
             "push_config",
             "activity_help",
             "activity_help_answer",
@@ -112,6 +113,7 @@ async def test_connect_and_route(client: MagicMock, listener: MagicMock) -> None
     await transport.ir_raw(38000, [1, -1], 1, 1)
     await transport.rf_wake(1)
     await transport.rf_sleep(0)
+    await transport.rf_unpair(2)
     await transport.push_config()
     await transport.activity_help()
     await transport.activity_help_answer("d", False)
@@ -121,6 +123,7 @@ async def test_connect_and_route(client: MagicMock, listener: MagicMock) -> None
     client.ir_raw.assert_awaited_once_with(38000, [1, -1], port=1, repeats=1)
     client.rf_wake.assert_awaited_once_with(1)
     client.rf_sleep.assert_awaited_once_with(0)
+    client.rf_unpair.assert_awaited_once_with(2)
     client.push_config.assert_awaited_once()
     client.activity_help.assert_awaited_once()
     client.activity_help_answer.assert_awaited_once_with("d", on=False)

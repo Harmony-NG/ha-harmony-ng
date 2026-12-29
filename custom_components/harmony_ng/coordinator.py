@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
@@ -14,6 +14,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.device_registry import ChildDeviceInfo, DeviceInfo
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import Undefined
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -27,6 +28,7 @@ from .const import (
     MANUFACTURER,
     MODEL_HUB,
 )
+from .owners import async_get_owners
 from .power import can_power, input_commands
 from .pyharmonyng import (
     POWER_OFF_ACTIVITY_ID,
@@ -77,6 +79,7 @@ type ButtonListener = Callable[[RemoteButton], None]
 type IrListener = Callable[[IrSignal], None]
 type ConnectListener = Callable[[], None]
 type RekeyListener = Callable[[str, str], None]
+type ReleaseListener = Callable[[str], Iterable[Entity]]
 
 
 DEFAULT_REMOTE_NAME = "Harmony remote"
@@ -220,6 +223,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         self._ir_listeners: list[IrListener] = []
         self._connect_listeners: list[ConnectListener] = []
         self._rekey_listeners: list[RekeyListener] = []
+        self._release_listeners: list[ReleaseListener] = []
+        self.owners = async_get_owners(hass)
         self._discovery_checked = False
         self._ha_discovery: bool | None = None
         self._inventory_loaded = False
@@ -276,6 +281,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
                 translation_placeholders={"expected": self.hub_id, "found": snapshot.hub.hub_id},
             )
         self._state = self._state_from_snapshot(snapshot, (), Inventory(()))
+        self._note_heard(self._state.rf)
         self._async_refresh_issues(legacy_enabled=snapshot.hub.legacy_enabled)
 
     async def _async_update_data(self) -> HubState:
@@ -386,11 +392,28 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         return f"{self.hub_id}:slot{slot}"
 
     def remote_identities(self, state: HubState) -> dict[str, int]:
-        """Return the identifier of every paired remote, with its slot."""
+        """Return the identifier of every paired remote, with its slot.
+
+        Without the remotes that belong to another Hub, which heard them later (owners.py).
+        """
+        entry_id = self.config_entry.entry_id
         return {
             rf_slot.remote_id or f"{self.hub_id}:slot{rf_slot.slot}": rf_slot.slot
             for rf_slot in state.rf.active_slots
+            if not rf_slot.remote_id or self.owners.owns(entry_id, rf_slot.remote_id)
         }
+
+    def remote_ids(self) -> set[str]:
+        """Return the unit id of every remote the Hub lists, another Hub's too."""
+        state = self._state or self.data
+        slots = state.rf.active_slots if state else ()
+        return {rf_slot.remote_id for rf_slot in slots if rf_slot.remote_id}
+
+    def remote_slots(self, remote_id: str) -> list[int]:
+        """Return the slots in which the Hub lists a remote, by its unit id."""
+        state = self._state or self.data
+        slots = state.rf.active_slots if state else ()
+        return [rf_slot.slot for rf_slot in slots if rf_slot.remote_id == remote_id]
 
     def bt_host_unique_id(self, bdaddr: str) -> str:
         """Return the unique id of a Bluetooth host's connectivity sensor."""
@@ -560,6 +583,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             for ir_listener in list(self._ir_listeners):
                 ir_listener(event.signal)
         self._set_state(new_state)
+        if isinstance(event, ButtonEvent):
+            self._heard_key(new_state, event.button)
         if isinstance(event, ConfigChangedEvent) and event.inventory_changed:
             self._async_refetch()
 
@@ -601,9 +626,35 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         self.config_entry.async_start_reauth(self.hass)
 
     @callback
+    def _note_heard(self, rf: RfStatus) -> None:
+        """Tell the owners when the Hub heard each remote, as its RF status has it now."""
+        now = dt_util.utcnow()
+        for rf_slot in rf.active_slots:
+            seconds = rf_slot.last_seen_s
+            # -1: not since the Hub's RF service started
+            if rf_slot.remote_id and seconds is not None and seconds >= 0:
+                self.owners.async_heard(
+                    self.config_entry.entry_id, rf_slot.remote_id, now - timedelta(seconds=seconds)
+                )
+
+    @callback
+    def _heard_key(self, state: HubState, button: RemoteButton) -> None:
+        """A key: the Hub has that remote. Its RF status does not come with every key."""
+        rf_slot = state.slot(button.slot)
+        if rf_slot is None or not rf_slot.remote_id or button.source == SOURCE_DEVICE_COMMAND:
+            return
+        entry_id = self.config_entry.entry_id
+        self.owners.async_heard(entry_id, rf_slot.remote_id, dt_util.utcnow())
+        if not self.owners.owns(entry_id, rf_slot.remote_id):
+            self.owners.async_check((rf_slot.remote_id,))
+
+    @callback
     def _set_state(self, state: HubState) -> None:
         old = self._state
+        listed = self.remote_ids()
         self._state = state
+        if old is None or old.rf is not state.rf:
+            self._note_heard(state.rf)
         if old is not None:
             # Before stale devices are removed: a re-keyed remote is not stale
             self._migrate_remote_identities(old.rf, state.rf)
@@ -619,6 +670,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             self.data = state
             self.last_update_success = True
             self.async_update_listeners()
+        if old is not None and old.rf is not state.rf:
+            self.owners.async_check(listed | self.remote_ids())
         if self._discovery_checked and state.hub.ha_discovery != self._ha_discovery:
             self.async_refresh_discovery_issue(state.hub.ha_discovery)
 
@@ -739,6 +792,27 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         return remove
 
     @callback
+    def async_add_release_listener(self, listener: ReleaseListener) -> Callable[[], None]:
+        """Call `listener(remote)` for its entities when a remote goes to another Hub."""
+        self._release_listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            self._release_listeners.remove(listener)
+
+        return remove
+
+    async def async_release_remote(self, remote_id: str) -> None:
+        """Take a remote's entities out of Home Assistant; their registry entries stay."""
+        entities = [
+            entity for listener in list(self._release_listeners) for entity in listener(remote_id)
+        ]
+        for entity in entities:
+            # A disabled one was never added
+            if entity.registry_entry is not None and not entity.registry_entry.disabled:
+                await entity.async_remove()
+
+    @callback
     def async_migrate_remote_identities(self) -> None:
         """Re-key, before the entities exist, the remotes whose unit id arrived while stopped."""
         for rf_slot in self.data.rf.active_slots:
@@ -751,7 +825,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         device = device_registry.async_get_device_by_identifier(
             (DOMAIN, old_identifier), self.config_entry.entry_id
         )
-        if device is None:
+        if device is None or not self.owners.owns(self.config_entry.entry_id, remote_id):
+            # Nothing to re-key, or another Hub has the remote: this one's device goes
             return False
         entity_registry = er.async_get(self.hass)
         renamed = [
@@ -761,7 +836,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             )
             if isinstance(entry.unique_id, str) and entry.unique_id.startswith(old_identifier)
         ]
-        # Another Hub, or another slot of this one, may still list the same remote
+        # Another slot may still list the same remote
         if device_registry.async_get_device_by_identifier(
             (DOMAIN, remote_id), self.config_entry.entry_id
         ) is not None or any(
@@ -769,8 +844,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             for entry, unique_id in renamed
         ):
             _LOGGER.warning(
-                "The remote in slot %s is also listed in another slot or on another Hub; unpair "
-                "it there, then reload this Hub",
+                "The remote in slot %s is also listed in another slot; unpair it there",
                 slot,
             )
             return False
@@ -947,6 +1021,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
                 if (identifiers := _own_identifiers(device))
                 and self.hub_id not in identifiers
                 and not identifiers & wanted
+                # Another Hub lists it: its device moves there
+                and not any(self.owners.keeps(self.config_entry.entry_id, i) for i in identifiers)
             )
         hub = device_registry.async_get_device_by_identifier(
             (DOMAIN, self.hub_id), self.config_entry.entry_id

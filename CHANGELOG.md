@@ -66,8 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed because the gap between two repeats is longer than the Hub takes; it is cut to 65.5 ms.
 - An action the Hub refuses shows the Hub's reason. Many of them said that the Hub was busy with
   another activity change.
-- One remote listed in two slots or on two Hubs is told in the log and no
-  longer ends the connection.
+- A remote that two Hubs list, because it was paired with another Hub while the first was off or out
+  of range, is one device, with the Hub that heard it last. Before, it had a second device without
+  entities, and in some cases the connection to a Hub ended. When the remote changes Hubs, its
+  device and entities go along with their names, history and automations. A repair offers to unpair
+  it from the Hub it left, and does so only after you confirm.
+- One remote listed in two slots of a Hub is told in the log and no longer ends the connection.
 - Export to Harmony-NG: a long error of a failed command no longer closes the connection to the
   Hub; an area with a long name no longer makes the Hub refuse the whole export; and a device that
   is part of another, such as an outlet of a power strip, is in the area of that one.
