@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+import logging
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.harmony_ng.const import DOMAIN
 from custom_components.harmony_ng.coordinator import HarmonyNgCoordinator
-from custom_components.harmony_ng.pyharmonyng import HarmonyNgAuthError, Snapshot
+from custom_components.harmony_ng.pyharmonyng import (
+    HarmonyNgAuthError,
+    HarmonyNgConnectionError,
+    Inventory,
+    Snapshot,
+)
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -62,6 +69,8 @@ async def test_connection_loss_and_recovery(
     assert hass.states.get(ACTIVITY_STATE).state == STATE_UNAVAILABLE
     assert hass.states.get(BATTERY).state == STATE_UNAVAILABLE
     assert "The connection to the Hub is back" not in caplog.text
+    # A Hub that restarts is no error
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
     fake_transport.restore()
     fake_transport.push(load_frames("ws_rf_status")[0])
@@ -245,6 +254,131 @@ async def test_refetch_auth_failure_starts_reauth(
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+async def test_refused_token_starts_reauth(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    """The Hub refuses the token on a reconnect: its token was deleted, or access turned on."""
+    fake_transport.drop()
+    fake_transport.on_auth_failed()
+    fake_transport.on_auth_failed()
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+async def test_failed_refetch_keeps_the_entities(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Events still arrive when one read of the configuration fails: it is tried again."""
+    now = dt_util.utcnow()
+
+    async def after(seconds: float) -> None:
+        async_fire_time_changed(hass, now + timedelta(seconds=seconds))
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    fetches = fetch_count(fake_transport)
+    fake_transport.errors["fetch_inventory"] = HarmonyNgConnectionError("timeout")
+    fake_transport.push({"type": "config_changed", "files": ["devices"], "seq": 91, "ts": 1})
+    await hass.async_block_till_done()
+    await after(5)
+    assert fetch_count(fake_transport) == fetches + 1
+    assert hass.states.get(ACTIVITY_STATE).state == "idle"
+    for seconds in (40, 45, 80, 85):
+        await after(seconds)
+    assert fetch_count(fake_transport) == fetches + 3
+    assert caplog.text.count("Cannot read the Hub's configuration") == 1
+
+    del fake_transport.errors["fetch_inventory"]
+    for seconds in (120, 125, 600, 605):
+        await after(seconds)
+    # Read, so no more retries
+    assert fetch_count(fake_transport) == fetches + 4
+
+
+async def test_failed_refetch_then_a_reconnect(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    """The Hub goes away during the read: the snapshot after it reads again, gap or not."""
+    fake_transport.errors["fetch_inventory"] = HarmonyNgConnectionError("dropped")
+    fake_transport.drop()
+    await init_integration.runtime_data.coordinator.async_refresh()
+    assert hass.states.get(ACTIVITY_STATE).state == STATE_UNAVAILABLE
+    del fake_transport.errors["fetch_inventory"]
+    fetches = fetch_count(fake_transport)
+    fake_transport.restore()
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert fetch_count(fake_transport) == fetches + 1
+    assert hass.states.get(ACTIVITY_STATE).state == "idle"
+
+
+async def test_retry_ends_with_the_entry(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    fake_transport.errors["fetch_inventory"] = HarmonyNgConnectionError("timeout")
+    await init_integration.runtime_data.coordinator.async_refresh()
+    fetches = fetch_count(fake_transport)
+    assert await hass.config_entries.async_unload(init_integration.entry_id)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=5))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert fetch_count(fake_transport) == fetches
+
+
+async def test_an_event_during_a_refetch_is_kept(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = init_integration.runtime_data.coordinator
+    fetching, release = asyncio.Event(), asyncio.Event()
+    fetch = fake_transport.fetch_inventory
+
+    async def slow_fetch() -> Inventory:
+        fetching.set()
+        await release.wait()
+        return await fetch()
+
+    monkeypatch.setattr(fake_transport, "fetch_inventory", slow_fetch)
+    refresh = hass.async_create_task(coordinator.async_refresh())
+    await fetching.wait()
+    fake_transport.push(load_frames("ws_activity_switch")[0])
+    release.set()
+    await refresh
+    await hass.async_block_till_done()
+    assert hass.states.get(ACTIVITY_STATE).state == "starting"
+
+
+async def test_one_remote_in_two_slots(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The id that arrives for slot 2 is slot 1's: its device keeps its own key, no error."""
+    status = load_frames("ws_rf_status")[0]
+    second = {**status["slots"][0], "slot": 2}
+    status["slots"][1] = {**second, "remote_id": None}
+    fake_transport.push(status)
+    await hass.async_block_till_done()
+    devices = dr.async_get(hass)
+    fallback = (DOMAIN, f"{HUB_ID}:slot2")
+    entry_id = init_integration.entry_id
+    assert devices.async_get_device_by_identifier(fallback, entry_id) is not None
+
+    status["slots"][1] = second
+    fake_transport.push(status)
+    await hass.async_block_till_done()
+    assert "The remote in slot 2 is also listed in another slot" in caplog.text
+    first = devices.async_get_device_by_identifier((DOMAIN, REMOTE_ID), entry_id)
+    assert first is not None
+    assert hass.states.get(BATTERY).state == "87"
 
 
 def old_firmware_snapshot() -> dict:

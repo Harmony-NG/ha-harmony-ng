@@ -9,10 +9,10 @@ from __future__ import annotations
 from math import ceil
 from typing import Any, Final
 
-from homeassistant.components.climate import ATTR_TARGET_TEMP_STEP
-from homeassistant.components.fan import ATTR_PERCENTAGE, ATTR_PERCENTAGE_STEP
-from homeassistant.components.light import ATTR_BRIGHTNESS, ATTR_COLOR_TEMP_KELVIN
-from homeassistant.components.media_player import ATTR_MEDIA_VOLUME_LEVEL
+from homeassistant.components.climate import ClimateEntityCapabilityAttribute
+from homeassistant.components.fan import FanEntityStateAttribute
+from homeassistant.components.light import LightEntityStateAttribute
+from homeassistant.components.media_player import MediaPlayerEntityStateAttribute
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF
 from homeassistant.core import State
 
@@ -30,7 +30,7 @@ def _percent(state: State, attribute: str, full: float) -> float | None:
 
 def _white(state: State) -> float | None:
     """Return the kelvin of a light's white, None while it is off or shows a colour."""
-    kelvin = state.attributes.get(ATTR_COLOR_TEMP_KELVIN)
+    kelvin = state.attributes.get(LightEntityStateAttribute.COLOR_TEMP_KELVIN)
     if is_number(kelvin):
         return kelvin
     # A white mixed from colours is told by the colour alone, to 10 kelvin
@@ -50,13 +50,13 @@ def present(command: ExportCommand, state: State) -> float | None:
         # "+" switches it on, "-" leaves it off
         return 0
     if state.domain == "light":
-        value = _percent(state, ATTR_BRIGHTNESS, 255)
+        value = _percent(state, LightEntityStateAttribute.BRIGHTNESS, 255)
         return None if value is None else round(value)
     if state.domain == "fan":
-        return _percent(state, ATTR_PERCENTAGE, 100)
+        return _percent(state, FanEntityStateAttribute.PERCENTAGE, 100)
     if state.domain == "cover":
         return _percent(state, "current_position", 100)
-    return _percent(state, ATTR_MEDIA_VOLUME_LEVEL, 1)
+    return _percent(state, MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL, 1)
 
 
 def changed(
@@ -84,14 +84,20 @@ def changed(
     if now is None:
         raise CommandError(f"Entity {command.entity_id} tells no present value")
     low, high = command.range or PERCENT
-    speeds = state.attributes.get(ATTR_PERCENTAGE_STEP) if state.domain == "fan" else None
+    speeds = (
+        state.attributes.get(FanEntityStateAttribute.PERCENTAGE_STEP)
+        if state.domain == "fan"
+        else None
+    )
     step = max(speeds, 1) if is_number(speeds) else max(command.step or 1, least)
     # Less than one step would change nothing
     steps = max(round(abs(by) / step), 1) * (1 if by > 0 else -1)
     if abs(steps * step) >= 1:
         # From the step the Hub was told: 21 °C on a thermostat in Fahrenheit is shown as 21.1. Half
         # a degree counts from what is shown: from 23, 73 °F, it would be 22.5, 73 °F again
-        now = as_sent(now, state.attributes.get(ATTR_TARGET_TEMP_STEP), command)
+        now = as_sent(
+            now, state.attributes.get(ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP), command
+        )
     start, now = now, min(max(now, low), high)
     if is_number(speeds):
         # A fan with three speeds has 33, 66 and 100 %, each rounded down: the present speed is
@@ -105,6 +111,18 @@ def changed(
         # A frost target below the range: "-" must not turn the heating up to its start
         raise CommandError(f"Entity {command.entity_id} is already past the end of its range")
     return new
+
+
+def past_rounding(command: ExportCommand, asked: float, state: State, least: float) -> float:
+    """Return a thermostat's asked target, or the next one the entity does not round back.
+
+    A remote's "+" sends the target it shows plus one step. In Fahrenheit an entity with whole
+    Celsius degrees rounds that back to where it was, so no press would ever move it.
+    """
+    now = present(command, state)
+    if now is None or not 0 < abs(asked - now) < least:
+        return asked
+    return command.within_limits(now + (least if asked > now else -least), state)
 
 
 def service_value(command: ExportCommand, value: float) -> float:

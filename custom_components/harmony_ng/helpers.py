@@ -21,7 +21,8 @@ from .pyharmonyng import (
 
 def hub_error(err: HarmonyNgError) -> HomeAssistantError:
     """Return the translated Home Assistant error for a library error."""
-    if isinstance(err, HarmonyNgBusyError):
+    # The Hub answers 409 for more than being busy, and then says why
+    if isinstance(err, HarmonyNgBusyError) and "busy" in str(err).casefold():
         return HomeAssistantError(translation_domain=DOMAIN, translation_key="hub_busy")
     if isinstance(err, HarmonyNgAuthError):
         return HomeAssistantError(translation_domain=DOMAIN, translation_key="auth_failed")

@@ -423,7 +423,7 @@ must never carry the hub or device name.
 | Central abort reasons translated by core | 2026.10 | none | Remove already_in_progress, reauth_successful, reconfigure_successful, single_instance_allowed from abort translations |
 | Conditional form fields with visible | 2026.11 | none | Use for the transport step |
 | Child devices | 2026.9 | none | Optional for configured IR and BT devices; remotes stay via_device_id |
-| Undefined sentinel replaces UNDEFINED | 2026.12 | none | Migrate when the floor reaches 2026.12 |
+| Undefined sentinel replaces UNDEFINED | 2026.12 | none | Done: the floor is 2026.12.0 since 1.1.0 |
 | Custom brand images | 2026.3 | none | Keep the brand folder |
 | Probatio replaces voluptuous | 2026.9 | none | No code change; error text in tests may differ |
 | Entity service registration helper | 2025.10 | hass arg removed 2026.10 | Use async_register_platform_entity_service |

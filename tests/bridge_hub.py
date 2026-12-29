@@ -361,7 +361,15 @@ class FakeBridgeHub(FakeHub):
             async for message in ws:
                 if message.type is not aiohttp.WSMsgType.TEXT:
                     continue
-                await self._handle_action(ws, json.loads(message.data))
+                action = json.loads(message.data)
+                # 12.1: the large frame is for these two only (hub_ws.c closes the connection)
+                if len(message.data.encode()) > MAX_FRAME and action.get("action") not in (
+                    "ha_catalog",
+                    "device_state",
+                ):
+                    await ws.close(code=aiohttp.WSCloseCode.MESSAGE_TOO_BIG)
+                    break
+                await self._handle_action(ws, action)
         finally:
             self.clients.remove(ws)
             self.roles.pop(ws, None)

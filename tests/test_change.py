@@ -495,4 +495,14 @@ async def test_whole_celsius_steps_in_fahrenheit(
             now[0] += 10
             assert (await bridge_hub.command(exported.id, "temperature", by=by))["ok"] is True
             assert thermostat.target_temperature == before + by
+    # A Hub without `ha_value_by`: the remote sends the value it shows plus one step
+    command = bridge(entry).catalog.device(exported.id).command("temperature")
+    low, high = command.range
+    for by, end in ((1, 30), (-1, 16)):
+        while (before := thermostat.target_temperature) != end:
+            now[0] += 10
+            shown = hass.states.get(thermostat.entity_id).attributes["temperature"]
+            value = min(1.0, max(0.0, (shown + by * command.step - low) / (high - low)))
+            assert (await bridge_hub.command(exported.id, "temperature", value=value))["ok"]
+            assert thermostat.target_temperature == before + by
     await hass.config_entries.async_unload(entry.entry_id)

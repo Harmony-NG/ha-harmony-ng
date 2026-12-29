@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from .conftest import HUB_ID, FakeTransport
+from .conftest import HUB_ID, FakeTransport, get_issue
 
 OTHER_HUB_ID = "20140101120000-000099"
 
@@ -57,7 +57,7 @@ def mqtt_status(ha_discovery: bool) -> dict[str, object]:
 
 def issue(hass: HomeAssistant) -> ir.IssueEntry | None:
     """Return the discovery issue, if raised."""
-    return ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_MQTT_DISCOVERY_ORPHANS)
+    return get_issue(hass, ISSUE_MQTT_DISCOVERY_ORPHANS)
 
 
 async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -88,7 +88,7 @@ async def test_orphans_detected_and_removed(
     assert raised.translation_placeholders == {"name": "Living Room Hub", "devices": "Harmony Hub"}
 
     client = await hass_client()
-    flow = await start_repair_fix_flow(client, DOMAIN, ISSUE_MQTT_DISCOVERY_ORPHANS)
+    flow = await start_repair_fix_flow(client, DOMAIN, raised.issue_id)
     assert flow["step_id"] == "confirm"
     assert flow["description_placeholders"] == {"devices": "Harmony Hub"}
     result = await process_repair_fix_flow(client, flow["flow_id"], {})

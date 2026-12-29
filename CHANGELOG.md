@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
 ### Added
 
 - Export to Harmony-NG: a light's white and colour. A light with a colour temperature gets a
@@ -35,12 +37,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Requires Home Assistant 2026.12.0 or newer (before: 2026.11.0).
 - The integration is named Harmony-NG, as the project is, in HACS, on Home Assistant's
   integrations page and in the setup and options dialogs. The `harmony_ng` domain, entity ids
   and existing config entries stay as they are.
 - Report state to Harmony-NG: a level that a key set or changed on an exported entity, such as a
   light's brightness or a thermostat's target, is reported after 0.2 seconds instead of 2, so the
   remote's screen shows the new value sooner. Reports still go at most once a second.
+- A lost connection to the Hub is logged as information, not as an error: the Hub restarts after
+  every update.
+
+### Fixed
+
+- Every Hub has its own repairs. With several Hubs, a repair of one took the place of the same
+  repair of another, which then no longer showed. A repair that was ignored shows once more after
+  the update.
+- No more use of what Home Assistant removes in 2027.10, 2027.12 and 2028.2 (`UNDEFINED`,
+  `UndefinedType`, unpacking a `DeviceInfo`, a device's `config_entries`, the `ATTR_` constants of
+  the climate, light, fan, media player and remote integrations), nor the warnings about it.
+- The connection to the Hub survives an error while an event is handled. Before, the integration
+  got no more events, did not connect again and answered no command until a reload.
+- A token the Hub no longer takes, or authentication turned on in the Hub, asks for a new token
+  at once. Before, the entities stayed unavailable without a reason until a restart.
+- One failed read of the Hub's devices and activities no longer makes every entity unavailable
+  until the next change on the Hub: the entities stay and the read is tried again after 30 s.
+- An event that arrives during such a read is kept, for example an activity that starts.
+- The infrared emitters send commands with repeats, such as those of Marantz receivers. They
+  failed because the gap between two repeats is longer than the Hub takes; it is cut to 65.5 ms.
+- An action the Hub refuses shows the Hub's reason. Many of them said that the Hub was busy with
+  another activity change.
+- One remote listed in two slots or on two Hubs is told in the log and no
+  longer ends the connection.
+- Export to Harmony-NG: a long error of a failed command no longer closes the connection to the
+  Hub; an area with a long name no longer makes the Hub refuse the whole export; and a device that
+  is part of another, such as an outlet of a power strip, is in the area of that one.
+- Export to Harmony-NG: the preview and the documentation tell what the remotes show today, and
+  what stays on the Hub when the integration is removed.
 
 ## [1.0.1] - 2026-12-19
 
@@ -444,7 +476,8 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...v1.0.0
 [0.1.17]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.16...v0.1.17

@@ -45,6 +45,7 @@ MAX_ADMIN_FRAME: Final = 65535
 
 type EventCallback = Callable[[HubEvent], None]
 type BridgeFrameCallback = Callable[[Mapping[str, Any]], None]
+type AuthFailedCallback = Callable[[], None]
 type ConnectionCallback = Callable[[bool], None]
 type SnapshotCallback = Callable[[Snapshot], None]
 
@@ -67,6 +68,7 @@ class HarmonyNgListener:
         ack_timeout: float = DEFAULT_ACK_TIMEOUT,
         handshake_timeout: float = HANDSHAKE_TIMEOUT,
         on_bridge_frame: BridgeFrameCallback | None = None,
+        on_auth_failed: AuthFailedCallback | None = None,
     ) -> None:
         """Keep the parameters; `start` opens the socket.
 
@@ -86,6 +88,11 @@ class HarmonyNgListener:
             handshake_timeout: seconds allowed for the upgrade and the first snapshot.
             on_bridge_frame: called with every frame the Hub sends to the Home Assistant
                 bridge (`ha_command`); such frames are not events and carry no `seq`.
+            on_auth_failed: called when the Hub refuses the token on a reconnect, once until a
+                reconnect works. The attempts go on: authentication may be turned off again.
+
+        An exception a callback raises is logged and ends neither the connection nor the
+        listener.
         """
         self._host = host
         self._port = port
@@ -99,6 +106,8 @@ class HarmonyNgListener:
         self._ack_timeout = ack_timeout
         self._handshake_timeout = handshake_timeout
         self._on_bridge_frame = on_bridge_frame
+        self._on_auth_failed = on_auth_failed
+        self._auth_failed = False
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
@@ -351,6 +360,9 @@ class HarmonyNgListener:
                     self._handle_frame(_decode(message.data))
                 except HarmonyNgError as err:
                     _LOGGER.debug("Ignoring a frame the Hub sent: %s", err)
+                except Exception:
+                    # A callback's error must not end the task: no event would come any more
+                    _LOGGER.exception("Error while handling a frame the Hub sent")
             elif message.type in (
                 aiohttp.WSMsgType.CLOSE,
                 aiohttp.WSMsgType.CLOSING,
@@ -368,7 +380,14 @@ class HarmonyNgListener:
                 future.set_exception(HarmonyNgConnectionError("the WebSocket dropped"))
         self._pending.clear()
         if was_connected:
-            self._on_connection(False)
+            self._notify(self._on_connection, False)
+
+    def _notify[*Ts](self, callback: Callable[[*Ts], None], *args: *Ts) -> None:
+        """Call back from the listener's task, which an error in the callback must not end."""
+        try:
+            callback(*args)
+        except Exception:
+            _LOGGER.exception("Error in a callback of the connection to the Hub")
 
     async def _reconnect(self) -> None:
         """Reconnect with backoff until it works or `stop` is called."""
@@ -384,6 +403,10 @@ class HarmonyNgListener:
                 ws = await self._connect()
             except HarmonyNgError as err:
                 _LOGGER.debug("Reconnect attempt %s failed: %s", attempt, err)
+                if isinstance(err, HarmonyNgAuthError) and not self._auth_failed:
+                    self._auth_failed = True
+                    if self._on_auth_failed is not None:
+                        self._notify(self._on_auth_failed)
                 continue
             try:
                 snapshot = await self._read_snapshot(ws)
@@ -394,10 +417,11 @@ class HarmonyNgListener:
             gap = self._last_seq is not None and snapshot.seq > self._last_seq
             self._ws = ws
             self._connected = True
+            self._auth_failed = False
             self._last_seq = snapshot.seq
             if self._on_snapshot is not None:
-                self._on_snapshot(snapshot.with_gap(gap))
-            self._on_connection(True)
+                self._notify(self._on_snapshot, snapshot.with_gap(gap))
+            self._notify(self._on_connection, True)
             return
 
     async def _close_socket(self) -> None:

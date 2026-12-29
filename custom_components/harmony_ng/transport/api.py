@@ -23,7 +23,13 @@ from custom_components.harmony_ng.pyharmonyng import (
     UpdateStatus,
 )
 
-from . import BridgeFrameCallback, ConnectionCallback, EventCallback, SnapshotCallback
+from . import (
+    AuthFailedCallback,
+    BridgeFrameCallback,
+    ConnectionCallback,
+    EventCallback,
+    SnapshotCallback,
+)
 
 
 class ApiTransport:
@@ -48,6 +54,7 @@ class ApiTransport:
         self._on_event: EventCallback | None = None
         self._on_connection: ConnectionCallback | None = None
         self._on_snapshot: SnapshotCallback | None = None
+        self._on_auth_failed: AuthFailedCallback | None = None
         self._on_bridge_frame: BridgeFrameCallback | None = None
 
     @property
@@ -81,11 +88,13 @@ class ApiTransport:
         on_event: EventCallback,
         on_connection: ConnectionCallback,
         on_snapshot: SnapshotCallback,
+        on_auth_failed: AuthFailedCallback | None = None,
     ) -> None:
         """Register the coordinator's callbacks."""
         self._on_event = on_event
         self._on_connection = on_connection
         self._on_snapshot = on_snapshot
+        self._on_auth_failed = on_auth_failed
 
     def set_token(self, token: str | None) -> None:
         """Use another token for REST calls and the next WebSocket connection."""
@@ -146,6 +155,7 @@ class ApiTransport:
             on_connection=self._on_connection,
             on_snapshot=self._snapshot,
             on_bridge_frame=self._bridge_frame,
+            on_auth_failed=self._on_auth_failed,
         )
         snapshot = await listener.start()
         self._listener = listener

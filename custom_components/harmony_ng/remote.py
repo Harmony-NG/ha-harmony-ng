@@ -12,14 +12,10 @@ from collections.abc import Iterable
 from typing import Any
 
 from homeassistant.components.remote import (
-    ATTR_ACTIVITY,
-    ATTR_DELAY_SECS,
-    ATTR_DEVICE,
-    ATTR_HOLD_SECS,
-    ATTR_NUM_REPEATS,
     DOMAIN as REMOTE_DOMAIN,
     RemoteEntity,
     RemoteEntityFeature,
+    RemoteServiceArgument,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
@@ -164,7 +160,7 @@ class HarmonyNgRemote(HarmonyNgEntity, RemoteEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Start the given activity, else the default one from the options."""
-        activity = kwargs.get(ATTR_ACTIVITY) or self._default_activity()
+        activity = kwargs.get(RemoteServiceArgument.ACTIVITY) or self._default_activity()
         if not activity:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_activity")
         target = resolve_activity(self.state_data, activity)
@@ -176,7 +172,7 @@ class HarmonyNgRemote(HarmonyNgEntity, RemoteEntity):
 
     async def async_send_command(self, command: Iterable[str], **kwargs: Any) -> None:
         """Send device commands; `device` names the inventory device by name or id."""
-        device_name = kwargs.get(ATTR_DEVICE)
+        device_name = kwargs.get(RemoteServiceArgument.DEVICE)
         if not device_name:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="device_required"
@@ -186,9 +182,9 @@ class HarmonyNgRemote(HarmonyNgEntity, RemoteEntity):
             self.coordinator.transport,
             device,
             command,
-            repeats=int(kwargs.get(ATTR_NUM_REPEATS) or 1),
+            repeats=int(kwargs.get(RemoteServiceArgument.NUM_REPEATS) or 1),
             delay=self._delay(kwargs),
-            hold=float(kwargs.get(ATTR_HOLD_SECS) or 0),
+            hold=float(kwargs.get(RemoteServiceArgument.HOLD_SECS) or 0),
         )
 
     async def async_sync(self) -> None:
@@ -197,7 +193,7 @@ class HarmonyNgRemote(HarmonyNgEntity, RemoteEntity):
 
     def _delay(self, kwargs: dict[str, Any]) -> float:
         return float(
-            kwargs.get(ATTR_DELAY_SECS)
+            kwargs.get(RemoteServiceArgument.DELAY_SECS)
             or self.coordinator.config_entry.options.get(CONF_DELAY_SECS, DEFAULT_DELAY_SECS)
         )
 
@@ -270,12 +266,12 @@ class HarmonyNgDeviceRemote(HarmonyNgEntity, RemoteEntity):
             self.coordinator.transport,
             device,
             command,
-            repeats=int(kwargs.get(ATTR_NUM_REPEATS) or 1),
+            repeats=int(kwargs.get(RemoteServiceArgument.NUM_REPEATS) or 1),
             delay=float(
-                kwargs.get(ATTR_DELAY_SECS)
+                kwargs.get(RemoteServiceArgument.DELAY_SECS)
                 or self.coordinator.config_entry.options.get(CONF_DELAY_SECS, DEFAULT_DELAY_SECS)
             ),
-            hold=float(kwargs.get(ATTR_HOLD_SECS) or 0),
+            hold=float(kwargs.get(RemoteServiceArgument.HOLD_SECS) or 0),
         )
 
     async def async_sync(self) -> None:

@@ -380,6 +380,66 @@ async def test_reconnect_survives_refused_upgrades(
     await listener.stop()
 
 
+async def test_refused_token_is_told_once(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    """Authentication turned on while connected: told once, tried until the Hub lets it in."""
+    told: list[bool] = []
+    listener, recorder = make_listener(hub, session, on_auth_failed=lambda: told.append(True))
+    await listener.start()
+    for times in (1, 2):
+        hub.required_token = "pat_new"  # noqa: S105
+        await hub.drop_clients()
+        assert await recorder.connection() is False
+        await asyncio.sleep(0.1)
+        assert len(told) == times
+        hub.required_token = None
+        assert await recorder.connection() is True
+    await listener.stop()
+
+
+async def test_callback_errors_do_not_end_the_listener(
+    hub: FakeHub, session: aiohttp.ClientSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[HubEvent] = []
+
+    def on_event(event: HubEvent) -> None:
+        seen.append(event)
+        if len(seen) == 1:
+            raise KeyError("in on_event")
+
+    def broken(*_args: Any) -> None:
+        raise KeyError("in a callback")
+
+    listener = HarmonyNgListener(
+        hub.host,
+        session,
+        port=hub.port,
+        on_event=on_event,
+        on_connection=broken,
+        on_snapshot=broken,
+        on_auth_failed=broken,
+        backoff=(0.01,),
+    )
+    await listener.start()
+    frame = load_frames("ws_activity_switch")[0]
+    await hub.push(frame)
+    await hub.push(frame)
+    async with asyncio.timeout(WAIT):
+        while len(seen) < 2:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    assert "Error while handling a frame" in caplog.text
+    hub.required_token = "pat_new"  # noqa: S105
+    await hub.drop_clients()
+    await asyncio.sleep(0.1)
+    hub.required_token = None
+    await wait_for_clients(hub, 1)
+    await hub.push(frame)
+    async with asyncio.timeout(WAIT):
+        while len(seen) < 3:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    assert "Error in a callback" in caplog.text
+    await listener.stop()
+
+
 async def test_stop_without_start(hub: FakeHub, session: aiohttp.ClientSession) -> None:
     listener, _ = make_listener(hub, session)
     await listener.stop()

@@ -34,6 +34,7 @@ from .pyharmonyng import (
     UpdateState,
     UpdateStatus,
 )
+from .repairs import entry_issue_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -277,14 +278,15 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
     def _refresh_kernel_issue(self, incomplete: bool) -> None:
         """Raise the repair while the Hub's kernel partition holds no bootable kernel."""
         entry = self.coordinator.config_entry
+        issue_id = entry_issue_id(ISSUE_KERNEL_INCOMPLETE, entry.entry_id)
         with ir.async_refresh_issues(
-            self.hass, DOMAIN, issue_ids=[ISSUE_KERNEL_INCOMPLETE], config_entry_id=entry.entry_id
+            self.hass, DOMAIN, issue_ids=[issue_id], config_entry_id=entry.entry_id
         ):
             if incomplete:
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,
-                    ISSUE_KERNEL_INCOMPLETE,
+                    issue_id,
                     config_entry_id=entry.entry_id,
                     is_fixable=False,
                     severity=ir.IssueSeverity.ERROR,

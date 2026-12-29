@@ -26,6 +26,7 @@ type EventCallback = Callable[[HubEvent], None]
 type ConnectionCallback = Callable[[bool], None]
 type SnapshotCallback = Callable[[Snapshot], None]
 type BridgeFrameCallback = Callable[[Mapping[str, Any]], None]
+type AuthFailedCallback = Callable[[], None]
 
 
 class HarmonyNgTransport(Protocol):
@@ -49,6 +50,7 @@ class HarmonyNgTransport(Protocol):
         on_event: EventCallback,
         on_connection: ConnectionCallback,
         on_snapshot: SnapshotCallback,
+        on_auth_failed: AuthFailedCallback | None = None,
     ) -> None:
         """Register the coordinator's callbacks before `connect`."""
 

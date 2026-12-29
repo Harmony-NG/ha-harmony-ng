@@ -49,7 +49,8 @@ Rules that apply throughout: the repository's CLAUDE.md (pre-commit before every
 CI only, 97 percent coverage, `translations/en.json` as the string source, no `strings.json`);
 Home Assistant minimum 2026.8.0; Python 3.14; no personal data in fixtures or docs.
 
-**As built**: the Home Assistant minimum is 2026.11.0 (raised by the shared scaffolding). The library is still vendored
+**As built**: the Home Assistant minimum is 2026.12.0 (since 1.1.0, for `Undefined` of
+`homeassistant.helpers.typing`). The library is still vendored
 and `manifest.json` lists no requirements; the move to PyPI stays at the end of the implementation.
 
 ## 1. Library: pyharmonyng
@@ -458,7 +459,7 @@ the address lowercased and colons removed.
 | event | `button` | Remote | none | event types `press`, `release`; device class button | fired on `ButtonEvent` for the slot; attributes `button`, `device_id`, `command`, `source` | slot active |
 | event | `hub_button` | Hub | none | event types `press`, `release`; device class button | fired on every `ButtonEvent` without a slot that is a key, not a command to a device (source `api` with a device id): a Bluetooth remote's keys, a button press posted without a slot (0.1.14); same attributes | always |
 | event | `commands` | MQTT-type configured device (child device) | none | event types `press`, `release`; device class button | fired on a `ButtonEvent` without a slot, with source `api` and the device's id: the command the Hub sent to the device (0.1.14) | device in the inventory and MQTT-type |
-| infrared | `ir_front`, `ir_jack1`, `ir_jack2` | Hub | none | emitter; jacks disabled by default | `InfraredEmitterEntity.async_send_command`: `ir_raw(command.modulation, command.get_raw_timings(), port, command.repeat_count)` with port 1, 2, 4 | `ir_raw` capability |
+| infrared | `ir_front`, `ir_jack1`, `ir_jack2` | Hub | none | emitter; jacks disabled by default | `InfraredEmitterEntity.async_send_command`: `ir_raw(command.modulation, command.get_raw_timings(), port, 1)` with port 1, 2, 4; the timings hold the repeats, each held to 65535 µs | `ir_raw` capability |
 | infrared | `ir_receiver` | Hub | none | receiver; disabled by default | turns the Hub's capture on in `async_added_to_hass` and off on removal; every `ir_received` event becomes `InfraredReceivedSignal(timings, modulation)`. As built: the mode is off after every Hub start, so the receiver turns it on again when the Hub comes back or a new hub object reports it off, follows the `ir_capture` event, and retries a failed start every 30 s while the Hub does not report it on (0.1.5) | `ir_capture` capability |
 | update | `firmware_update` | Hub | config | firmware; `INSTALL` | installed = `hub.version`; latest from the Hub's release check, polled every 24 h and run on add, after an install and when the Hub comes back with a new version; `install` calls `update_apply`. As built (0.1.12): follows the Hub's `update_available` and `ota_installable`, reports progress, see the paragraph after this table | always |
 | remote | `remote` of each configured device | child device | none | assumed state, no activity feature | `send_command` without naming the device; `turn_on` sends PowerOn else PowerToggle, `turn_off` PowerOff else PowerToggle; attributes commands, manufacturer, model, type | device still in the inventory |
@@ -544,7 +545,8 @@ messages (`exception-translations`).
 
 <!-- pyml enable md013 -->
 
-Issues are created with the entry's id and refreshed with `async_refresh_issues` on every setup.
+Issues are created with the entry's id, which also ends their issue id (two Hubs can have the same problem), and
+refreshed with `async_refresh_issues` on every setup.
 
 **As built**: the firmware keeps Home Assistant MQTT discovery (firmware specification 5.4), rebuilt on the v2 topics
 with the same object ids, so both sets of entities exist when a user enables discovery on the Hub and also sets up
@@ -709,12 +711,12 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   `range` within `min_temp` and `max_temp`, `step`, `unit` Home Assistant's), for an entity with `TARGET_TEMPERATURE`.
   `step` is the entity's `target_temp_step`, or its least multiple of 0.5 °C or 1 °F or more (1 °C for steps of 0.2,
   whose 0.6 goes past most whole degrees), and 0.5 °C or 1 °F without one: in Fahrenheit Home Assistant rounds to whole
-  degrees and leaves `target_temp_step` in the entity's own unit. It rounds the limits too, so Home Assistant before
-  2026.12 may refuse a value at the very end of a range when the entity's own unit is another. Such an entity may also
-  round a single step back to where it was. `range` goes from the first multiple of `step` within the limits to the
-  last, as Home Assistant's own dial goes, but without its stops at limits that are no whole step: 45 °F (7.2 °C) cannot
-  be chosen. The steps count from its start, and Home Assistant shows the limits of an entity in the other unit in
-  tenths: from 7.2 °C (45 °F) or 44.6 °F (7 °C) steps of 1 would never be a whole degree. Limits without two such
+  degrees and leaves `target_temp_step` in the entity's own unit. An entity that works in Celsius may round a single
+  step of 1 °F back to where it was, so a target less than its own step away from the present one goes one such step
+  (`change.past_rounding`), for a value and for `by`. `range` goes from the first multiple of `step` within the limits
+  to the last, as Home Assistant's own dial goes, but without its stops at limits that are no whole step: 45 °F (7.2 °C)
+  cannot be chosen. The steps count from its start, and Home Assistant shows the limits of an entity in the other unit
+  in tenths: from 7.2 °C (45 °F) or 44.6 °F (7 °C) steps of 1 would never be a whole degree. Limits without two such
   multiples between them stay the range. A target past an end of the range, such as the lowest of such an entity, is
   told as that end. The value goes to `climate.set_temperature` as the nearest step from the range's start, held to the
   `min_temp` and `max_temp` of the entity's state, by the same rule. `mode` is a select of the entity's HVAC modes (Off,
@@ -772,7 +774,7 @@ run as service calls. State reports (12.5, step 3) and the remote's part (step 2
   each Hub device with its area, kind, commands by label and whether it reports its state; the changes against the
   `HomeAssistant` devices the Hub holds now (new, renamed, back, commands gained and lost, devices leaving, with the
   12.3 rule for what leaves, since no API says what still uses a device); what the catalog leaves out, as warnings
-  that do not stop the export; and what the remotes show (none lists Home Assistant devices yet). A menu offers
+  that do not stop the export; and what the remotes show (`preview.REMOTES`). A menu offers
   Save and Change the selection (back to the export step with the selection kept). Save checks the previewed
   entities again (by registry id); a catalog that differs from the one shown is shown again first. It saves
   registry ids and does not reload the entry.

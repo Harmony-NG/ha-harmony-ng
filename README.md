@@ -166,8 +166,8 @@ which runs it as a service call. The Harmony-NG guide covers the Hub's side:
   Personal Access Token of an admin account on this entry. The step says what is missing. It
   also refuses an export too large to send.
 - One Home Assistant instance at a time is the Hub's bridge. To move a Hub to another
-  instance, make it forget the current one with `POST /api/ha-bridge/forget` and an admin token
-  (section 12 of the Harmony-NG API); a Forget button in the Hub's web app is planned.
+  instance, make it forget the current one: in the Hub's web app, **Settings > Integrations**,
+  the Home Assistant bridge card has a Forget button.
 - The Hub refuses commands to exported devices that come through port 8088 (the Logitech
   protocol), or through its MQTT unless it logs in to the broker with a user name and password:
   they would reach Home Assistant without a user.
@@ -301,8 +301,8 @@ A name you set in Home Assistant stays in front.
   it. Until then a touchscreen remote is shown as "Harmony remote" without a model.
 - Reporting device state needs Harmony-NG 4.0.0 or newer. A cover reports its position but no
   power: Home Assistant has none for it.
-- Exporting entities needs Harmony-NG 4.0.1 or newer. The remotes show the exported commands'
-  names until their firmware shows labels.
+- Exporting entities needs Harmony-NG 4.0.1 or newer. A remote lists the exported devices with
+  firmware 4.1 or newer; keys and screen buttons bound to them work on every remote.
 
 ## Troubleshooting
 
@@ -327,8 +327,13 @@ A name you set in Home Assistant stays in front.
 
 ## Removal
 
-Delete the entry from **Settings > Devices & services**. Nothing is left on the Hub; a Personal
-Access Token created for Home Assistant can be revoked in the Hub's web UI.
+1. If you export entities to the Hub, clear the selection first (Configure, Export to
+   Harmony-NG) and save. Otherwise the Hub keeps the exported devices, without Home Assistant
+   behind them.
+1. Delete the entry from **Settings > Devices & services**.
+1. In the Hub's web app, choose Forget on the Home Assistant bridge card (**Settings >
+   Integrations**) if another Home Assistant is to use this Hub, and revoke the Personal Access
+   Token you created for Home Assistant.
 
 <!-- BEGIN SHARED:repo-sync:contributing -->
 <!-- Synced by repo-sync on 2026-11-06 -->

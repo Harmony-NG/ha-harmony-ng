@@ -20,23 +20,16 @@ import re
 from typing import Any, Final, Self, TypeIs
 
 from homeassistant.components.climate import (
-    ATTR_FAN_MODE,
-    ATTR_FAN_MODES,
-    ATTR_HVAC_MODE,
-    ATTR_HVAC_MODES,
-    ATTR_MAX_TEMP,
-    ATTR_MIN_TEMP,
-    ATTR_TARGET_TEMP_STEP,
+    ClimateEntityCapabilityAttribute,
     ClimateEntityFeature,
+    ClimateServiceArgument,
     HVACMode,
 )
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.light import (
-    ATTR_COLOR_TEMP_KELVIN,
-    ATTR_HS_COLOR,
-    ATTR_MAX_COLOR_TEMP_KELVIN,
-    ATTR_MIN_COLOR_TEMP_KELVIN,
+    LightEntityCapabilityAttribute,
+    LightServiceArgument,
     brightness_supported,
     color_supported,
     color_temp_supported,
@@ -79,6 +72,8 @@ MAX_DEVICES: Final = 64
 MAX_COMMANDS: Final = 24
 MAX_OPTIONS: Final = 16
 MAX_TEXT: Final = 63
+MIN_NAME: Final = 8
+"""Bytes an entity's name keeps at least when its area is added to it."""
 MAX_OPTION: Final = 31
 MAX_GROUP: Final = 32
 MAX_KEY: Final = 64
@@ -176,10 +171,10 @@ _LIGHT: Final = (
           brightness=True, state_field="level", value_field="brightness_pct", scale=100,
           by=True),
     _Spec("color_temp", "ColorTemperature", "White", KIND_SLIDER, "action", "turn_on",
-          white=True, state_field="color_temp", value_field=ATTR_COLOR_TEMP_KELVIN,
+          white=True, state_field="color_temp", value_field=LightServiceArgument.COLOR_TEMP_KELVIN,
           by=True),
     _Spec("hue", "Hue", "Color", KIND_SLIDER, "action", "turn_on",
-          color=True, state_field="hue", value_field=ATTR_HS_COLOR),
+          color=True, state_field="hue", value_field=LightServiceArgument.HS_COLOR),
 )  # fmt: skip
 
 _FAN: Final = (
@@ -236,10 +231,10 @@ _CLIMATE: Final = (
           features=_CF.TARGET_TEMPERATURE, degrees=True, state_field="level",
           value_field=ATTR_TEMPERATURE, by=True),
     _Spec("mode", "Mode", "Mode", KIND_SELECT, "action", "set_hvac_mode",
-          modes=True, state_field="mode", value_field=ATTR_HVAC_MODE),
+          modes=True, state_field="mode", value_field=ClimateServiceArgument.HVAC_MODE),
     _Spec("fan_mode", "FanMode", "Fan", KIND_SELECT, "action", "set_fan_mode",
           features=_CF.FAN_MODE, fan_modes=True, state_field="fan_mode",
-          value_field=ATTR_FAN_MODE),
+          value_field=ClimateServiceArgument.FAN_MODE),
     *_power(on=_CF.TURN_ON, off=_CF.TURN_OFF),
 )  # fmt: skip
 
@@ -325,22 +320,36 @@ class Climate:
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Self:
         """Read it from an entity's capabilities, or as `to_json` stored it: the same names."""
-        step = data.get(ATTR_TARGET_TEMP_STEP)
-        modes = tuple(str(mode) for mode in data.get(ATTR_HVAC_MODES) or ())
+        step = data.get(ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP)
+        modes = tuple(
+            str(mode) for mode in data.get(ClimateEntityCapabilityAttribute.HVAC_MODES) or ()
+        )
         return cls(
-            range=degrees_range((data.get(ATTR_MIN_TEMP), data.get(ATTR_MAX_TEMP))),
+            range=degrees_range(
+                (
+                    data.get(ClimateEntityCapabilityAttribute.MIN_TEMP),
+                    data.get(ClimateEntityCapabilityAttribute.MAX_TEMP),
+                )
+            ),
             step=step if is_number(step) and 0 < step <= MAX_DEGREES else None,
             unit=str(data.get(ATTR_TEMPERATURE_UNIT) or UnitOfTemperature.CELSIUS),
             modes=tuple(mode for mode in MODE_LABELS if mode in modes),
-            fan_modes=tuple(str(mode) for mode in data.get(ATTR_FAN_MODES) or ()),
+            fan_modes=tuple(
+                str(mode) for mode in data.get(ClimateEntityCapabilityAttribute.FAN_MODES) or ()
+            ),
         )
 
     def to_json(self) -> dict[str, Any]:
         """Return the stored form."""
         low, high = self.range or (None, None)
-        return {ATTR_MIN_TEMP: low, ATTR_MAX_TEMP: high, ATTR_TARGET_TEMP_STEP: self.step,
-                ATTR_TEMPERATURE_UNIT: self.unit, ATTR_HVAC_MODES: list(self.modes),
-                ATTR_FAN_MODES: list(self.fan_modes)}  # fmt: skip
+        return {
+            ClimateEntityCapabilityAttribute.MIN_TEMP.value: low,
+            ClimateEntityCapabilityAttribute.MAX_TEMP.value: high,
+            ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP.value: self.step,
+            ATTR_TEMPERATURE_UNIT: self.unit,
+            ClimateEntityCapabilityAttribute.HVAC_MODES.value: list(self.modes),
+            ClimateEntityCapabilityAttribute.FAN_MODES.value: list(self.fan_modes),
+        }
 
     def widened(self, before: Climate) -> Self:
         """Return it with what the entity offered `before` too.
@@ -411,8 +420,8 @@ class Profile:
         if color_temp_supported(modes):
             white = kelvin_range(
                 (
-                    capabilities.get(ATTR_MIN_COLOR_TEMP_KELVIN),
-                    capabilities.get(ATTR_MAX_COLOR_TEMP_KELVIN),
+                    capabilities.get(LightEntityCapabilityAttribute.MIN_COLOR_TEMP_KELVIN),
+                    capabilities.get(LightEntityCapabilityAttribute.MAX_COLOR_TEMP_KELVIN),
                 )
             )
         else:
@@ -537,7 +546,7 @@ class ExportCommand:
             elif self.range is not None:
                 warmest, coldest = self.range
                 data[self.value_field] = round(warmest + (coldest - warmest) * value)
-            elif self.value_field == ATTR_HS_COLOR:
+            elif self.value_field == LightServiceArgument.HS_COLOR:
                 data[self.value_field] = [round(value * 360, 1), 100]
             else:
                 data[self.value_field] = round(value * self.scale) if self.scale else float(value)
@@ -568,7 +577,12 @@ class ExportCommand:
         """Return a temperature within what the entity takes now, in its present mode."""
         assert self.step is not None  # noqa: S101
         attributes = state.attributes if state is not None else {}
-        ends = degrees_range((attributes.get(ATTR_MIN_TEMP), attributes.get(ATTR_MAX_TEMP)))
+        ends = degrees_range(
+            (
+                attributes.get(ClimateEntityCapabilityAttribute.MIN_TEMP),
+                attributes.get(ClimateEntityCapabilityAttribute.MAX_TEMP),
+            )
+        )
         now = _on_steps(ends, self.step)
         if now is not None and attributes.get(ATTR_TEMPERATURE_UNIT, self.unit) == self.unit:
             degrees = min(max(degrees, now[0]), now[1])
@@ -686,8 +700,12 @@ def full_name(hass: HomeAssistant, entry: er.RegistryEntry) -> str:
     return name or clean_text(entry.original_name or "") or entry.entity_id.split(".", 1)[1]
 
 
-def entity_area_id(hass: HomeAssistant, entry: er.RegistryEntry) -> str | None:
-    """Return the entity's area, or its device's."""
+def grouped_area_id(hass: HomeAssistant, entry: er.RegistryEntry) -> str | None:
+    """Return the area whose grouped device holds a scene, script or button.
+
+    Its own, or its device's. Not the one a child device has from its parent: the area is part of
+    the grouped device's key, and a button that moved to another would lose what is bound to it.
+    """
     if entry.area_id is not None:
         return entry.area_id
     if entry.device_id is not None and (device := dr.async_get(hass).async_get(entry.device_id)):
@@ -719,7 +737,10 @@ def _unique(name: str, taken: set[str], *, extra: str | None = None) -> str:
     for candidate in candidates:
         if len(candidate.encode()) > MAX_TEXT:
             suffix = candidate[len(name) :]
-            candidate = clean_text(name, MAX_TEXT - len(suffix.encode())) + suffix
+            if (room := MAX_TEXT - len(suffix.encode())) < MIN_NAME:
+                # An area's name so long that nothing would be left of the entity's: a number
+                continue
+            candidate = clean_text(name, room) + suffix
         if candidate.casefold() not in taken:
             taken.add(candidate.casefold())
             return candidate
@@ -880,7 +901,7 @@ def build_catalog(
         if entry.domain == "climate" and not climate:
             left_out.append(LeftOut(entry.entity_id, "needs newer firmware on the Hub"))
             continue
-        area_id = entity_area_id(hass, entry)
+        area_id = grouped_area_id(hass, entry)
         if entry.domain in GROUPED_DOMAINS:
             grouped.setdefault(area_id, []).append(entry)
             continue
@@ -904,7 +925,14 @@ def build_catalog(
         if not commands:
             left_out.append(LeftOut(entry.entity_id, "offers no command"))
             continue
-        singles.append((entry, entity_name(hass, entry), area_name(hass, area_id), commands))
+        singles.append(
+            (
+                entry,
+                entity_name(hass, entry),
+                area_name(hass, er.async_get_effective_area_id(hass, entry)),
+                commands,
+            )
+        )
 
     keys = {entry.id for entry, *_ in singles} | {grouped_key(area_id) for area_id in grouped}
     taken: set[str] = set()

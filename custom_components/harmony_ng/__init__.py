@@ -25,6 +25,7 @@ from .const import (
     TRANSPORT_MQTT,
 )
 from .coordinator import HarmonyNgCoordinator
+from .repairs import entry_issue_id
 from .report import StateReporter
 from .services import async_setup_services
 from .transport import HarmonyNgTransport
@@ -94,14 +95,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: HarmonyNgConfigEntry) ->
     host (an MQTT entry from before config entry version 1.2 that never stored one) loads without
     connecting and raises a repair that asks for Reconfigure, which reloads it.
     """
+    host_issue_id = entry_issue_id(ISSUE_HOST_MISSING, entry.entry_id)
     with ir.async_refresh_issues(
-        hass, DOMAIN, issue_ids=[ISSUE_HOST_MISSING], config_entry_id=entry.entry_id
+        hass, DOMAIN, issue_ids=[host_issue_id], config_entry_id=entry.entry_id
     ):
         if not entry.data.get(CONF_HOST):
             ir.async_create_issue(
                 hass,
                 DOMAIN,
-                ISSUE_HOST_MISSING,
+                host_issue_id,
                 config_entry_id=entry.entry_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
@@ -123,7 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HarmonyNgConfigEntry) ->
     # The Hub device exists before any entity, so remotes can link to it by
     # registry id (via_device_id) and the coordinator can find it by identifier.
     dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **coordinator.hub_device_info()
+        config_entry_id=entry.entry_id, **coordinator.hub_device_info().as_dict()
     )
 
     # A remote whose unit id arrived while Home Assistant was not running keeps its device

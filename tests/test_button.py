@@ -10,7 +10,12 @@ from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from syrupy.assertion import SnapshotAssertion
 
 from custom_components.harmony_ng.const import DOMAIN
-from custom_components.harmony_ng.pyharmonyng import CommandAction, HarmonyNgApiError, Snapshot
+from custom_components.harmony_ng.pyharmonyng import (
+    CommandAction,
+    HarmonyNgApiError,
+    HarmonyNgBusyError,
+    Snapshot,
+)
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
@@ -61,6 +66,27 @@ async def test_presses(
     fake_transport.errors["rf_wake"] = HarmonyNgApiError("already waking", code=202)
     with pytest.raises(HomeAssistantError, match="already waking"):
         await press(hass, "button.harmony_ultimate_wake")
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("RF OTA in progress", "RF OTA in progress"),
+        ("busy", "The Hub is busy"),
+        ("Activity switch busy", "The Hub is busy"),
+    ],
+)
+async def test_a_409_shows_the_reason(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    fake_transport: FakeTransport,
+    text: str,
+    shown: str,
+) -> None:
+    """The Hub answers 409 for more than an activity change that runs."""
+    fake_transport.errors["push_config"] = HarmonyNgBusyError(text)
+    with pytest.raises(HomeAssistantError, match=shown):
+        await press(hass, "button.living_room_hub_sync_remotes")
 
 
 async def test_wake_needs_capability(

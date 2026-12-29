@@ -49,7 +49,7 @@
       <UpdateEntityStateAttribute.LATEST_VERSION: 'latest_version'>: '2.3.0',
       'message': 'A newer release is available (v2.3.0).',
       <UpdateEntityStateAttribute.RELEASE_SUMMARY: 'release_summary'>: None,
-      <UpdateEntityStateAttribute.RELEASE_URL: 'release_url'>: 'https://github.com/iranl/harmony-ng/releases',
+      <UpdateEntityStateAttribute.RELEASE_URL: 'release_url'>: 'https://github.com/Harmony-NG/harmony-ng/releases',
       <UpdateEntityStateAttribute.SKIPPED_VERSION: 'skipped_version'>: None,
       <EntityStateAttribute.SUPPORTED_FEATURES: 'supported_features'>: <UpdateEntityFeature: 5>,
       <UpdateEntityStateAttribute.TITLE: 'title'>: 'harmony-ng',

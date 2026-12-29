@@ -123,23 +123,21 @@ def _coordinator_for(call: ServiceCall) -> HarmonyNgCoordinator:
             translation_key="target_not_found",
             translation_placeholders={"device_id": device_id},
         )
-    for entry_id in device.config_entries:
-        entry = call.hass.config_entries.async_get_entry(entry_id)
-        if entry is None or entry.domain != DOMAIN:
-            continue
-        # Loaded without a host (an entry to reconfigure) has no coordinator either
-        if entry.state is not ConfigEntryState.LOADED or not hasattr(entry, "runtime_data"):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="entry_not_loaded",
-                translation_placeholders={"name": entry.title},
-            )
-        return entry.runtime_data.coordinator
-    raise ServiceValidationError(
-        translation_domain=DOMAIN,
-        translation_key="target_not_found",
-        translation_placeholders={"device_id": device_id},
-    )
+    entry = call.hass.config_entries.async_get_entry(device.config_entry_id)
+    if entry is None or entry.domain != DOMAIN:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="target_not_found",
+            translation_placeholders={"device_id": device_id},
+        )
+    # Loaded without a host (an entry to reconfigure) has no coordinator either
+    if entry.state is not ConfigEntryState.LOADED or not hasattr(entry, "runtime_data"):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
+            translation_placeholders={"name": entry.title},
+        )
+    return entry.runtime_data.coordinator
 
 
 async def _async_ir_send(call: ServiceCall) -> None:

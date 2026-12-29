@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.harmony_ng.const import DOMAIN, ISSUE_KERNEL_INCOMPLETE
+from custom_components.harmony_ng.const import ISSUE_KERNEL_INCOMPLETE
 from custom_components.harmony_ng.pyharmonyng import (
     HarmonyNgBusyError,
     HarmonyNgConnectionError,
@@ -28,7 +28,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from .conftest import FakeTransport
+from .conftest import FakeTransport, get_issue
 
 ENTITY = "update.living_room_hub_firmware"
 INSTALLED = "2.2.0"
@@ -80,7 +80,7 @@ async def test_same_version_repair_is_offered(
     assert attributes["latest_version"] == f"{INSTALLED} (repair)"
     assert "do not restart the Hub" in attributes["release_summary"]
     assert attributes["kernel_incomplete"] is True
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_KERNEL_INCOMPLETE)
+    issue = get_issue(hass, ISSUE_KERNEL_INCOMPLETE)
     assert issue is not None
     assert issue.severity is ir.IssueSeverity.ERROR
 
@@ -89,7 +89,7 @@ async def test_same_version_repair_is_offered(
     await install(hass)
     assert ("update_apply", ()) in fake_transport.commands()
     assert hass.states.get(ENTITY).state == "off"
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_KERNEL_INCOMPLETE) is None
+    assert get_issue(hass, ISSUE_KERNEL_INCOMPLETE) is None
 
 
 async def test_kernel_retry_without_incomplete_kernel(
@@ -99,7 +99,7 @@ async def test_kernel_retry_without_incomplete_kernel(
     attributes = await setup(hass, mock_config_entry, fake_transport, latest_version=INSTALLED)
     assert attributes["latest_version"] == f"{INSTALLED} (repair)"
     assert attributes["release_summary"] == "Run the update again to finish the previous one."
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_KERNEL_INCOMPLETE) is None
+    assert get_issue(hass, ISSUE_KERNEL_INCOMPLETE) is None
 
 
 async def test_lower_version_follows_the_hub(
@@ -127,7 +127,7 @@ async def test_release_not_installable_online(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, fake_transport: FakeTransport
 ) -> None:
     """Shown with its release page, without Install."""
-    url = "https://github.com/iranl/harmony-ng/releases/tag/v3.0.0"
+    url = "https://github.com/Harmony-NG/harmony-ng/releases/tag/v3.0.0"
     attributes = await setup(
         hass,
         mock_config_entry,
@@ -161,7 +161,9 @@ async def test_next_major_version_is_a_notice(
     assert hass.states.get(ENTITY).state == "off"
     assert attributes["next_major_version"] == "4.0.0"
     assert attributes["channel"] == "stable"
-    assert attributes["release_url"] == "https://github.com/iranl/harmony-ng/releases/tag/v4.0.0"
+    assert (
+        attributes["release_url"] == "https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0"
+    )
     assert "4.0.0 is available" in attributes["release_summary"]
 
 

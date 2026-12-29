@@ -24,20 +24,14 @@ import time
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.climate import (
-    ATTR_CURRENT_TEMPERATURE,
-    ATTR_FAN_MODE,
-    ATTR_TARGET_TEMP_STEP,
+    ClimateEntityCapabilityAttribute,
+    ClimateEntityStateAttribute,
     HVACMode,
 )
 from homeassistant.components.light import (
-    ATTR_COLOR_MODE,
-    ATTR_COLOR_TEMP_KELVIN,
-    ATTR_HS_COLOR,
-    ATTR_MAX_COLOR_TEMP_KELVIN,
-    ATTR_MIN_COLOR_TEMP_KELVIN,
-    ATTR_RGBWW_COLOR,
-    ATTR_SUPPORTED_COLOR_MODES,
     ColorMode,
+    LightEntityCapabilityAttribute,
+    LightEntityStateAttribute,
     color_supported,
     color_temp_supported,
 )
@@ -69,6 +63,7 @@ from .pyharmonyng import (
     HarmonyNgError,
     HarmonyNgProtocolError,
 )
+from .repairs import entry_issue_id
 
 if TYPE_CHECKING:
     from .bridge import HaBridge
@@ -165,13 +160,13 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
     only colours has no mode for the white mixed from them: there the colour tells. A colour
     without saturation is a white with no hue, and no value on a light with its own white.
     """
-    mode = attributes.get(ATTR_COLOR_MODE)
+    mode = attributes.get(LightEntityStateAttribute.COLOR_MODE)
     if mode == ColorMode.COLOR_TEMP:
-        kelvin = attributes.get(ATTR_COLOR_TEMP_KELVIN)
+        kelvin = attributes.get(LightEntityStateAttribute.COLOR_TEMP_KELVIN)
         ends = kelvin_range(
             (
-                attributes.get(ATTR_MIN_COLOR_TEMP_KELVIN),
-                attributes.get(ATTR_MAX_COLOR_TEMP_KELVIN),
+                attributes.get(LightEntityCapabilityAttribute.MIN_COLOR_TEMP_KELVIN),
+                attributes.get(LightEntityCapabilityAttribute.MAX_COLOR_TEMP_KELVIN),
             )
         )
         if ends is None or isinstance(kelvin, bool) or not isinstance(kelvin, int | float):
@@ -181,15 +176,21 @@ def _light_color(attributes: Mapping[str, Any]) -> dict[str, Any]:
         kelvin = min(max(kelvin, warmest), coldest)
         return {"color_temp": _fraction(kelvin - warmest, coldest - warmest)}
     if isinstance(mode, str) and color_supported({mode}):
-        color = attributes.get(ATTR_HS_COLOR)
+        color = attributes.get(LightEntityStateAttribute.HS_COLOR)
         if not isinstance(color, list | tuple) or len(color) != 2:
             return {}
         hue, saturation = _fraction(color[0], 360), _fraction(color[1], 100)
         if hue is None or saturation is None:
             return {}
-        if not color_temp_supported(attributes.get(ATTR_SUPPORTED_COLOR_MODES)):
+        if not color_temp_supported(
+            attributes.get(LightEntityCapabilityAttribute.SUPPORTED_COLOR_MODES)
+        ):
             # Only its white channels: rounding makes such a white look like a colour when dimmed
-            channels = attributes.get(ATTR_RGBWW_COLOR) if mode == ColorMode.RGBWW else None
+            channels = (
+                attributes.get(LightEntityStateAttribute.RGBWW_COLOR)
+                if mode == ColorMode.RGBWW
+                else None
+            )
             white = _mixed_white(*color, white=bool(channels) and not any(channels[:3]))
             if white is not None:
                 warmest, coldest = MIXED_WHITE
@@ -238,17 +239,19 @@ def _climate(state: State, device: ExportDevice) -> dict[str, Any]:
         low, high = target.range
         degrees = attributes.get(ATTR_TEMPERATURE)
         if is_number(degrees):
-            degrees = as_sent(degrees, attributes.get(ATTR_TARGET_TEMP_STEP), target)
+            degrees = as_sent(
+                degrees, attributes.get(ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP), target
+            )
             # One outside the range, such as a frost target, is shown at its end: "+" and "-" go on
             # from there
             fields["level"] = _fraction(min(max(degrees, low), high) - low, high - low)
-        room = attributes.get(ATTR_CURRENT_TEMPERATURE)
+        room = attributes.get(ClimateEntityStateAttribute.CURRENT_TEMPERATURE)
         if is_number(room) and MIN_DEGREES <= room <= MAX_DEGREES:
             fields["temperature"] = round(room, 1)
     mode, fan = device.command("mode"), device.command("fan_mode")
     if mode is not None and (label := MODE_LABELS.get(state.state)) in mode.options:
         fields["mode"] = label
-    speed = attributes.get(ATTR_FAN_MODE)
+    speed = attributes.get(ClimateEntityStateAttribute.FAN_MODE)
     if fan is not None and speed in fan.options and not _CONTROL.search(speed):
         fields["fan_mode"] = speed
     return fields
@@ -735,12 +738,16 @@ class StateReporter:
             # Nothing applied (out of memory on the Hub): the reporter sends it again
             self._schedule(RETRY)
 
+    @property
+    def _refusal_issue_id(self) -> str:
+        return entry_issue_id(ISSUE_STATE_REPORTS_REFUSED, self.entry.entry_id)
+
     @callback
     def _clear_refusal(self) -> None:
         with ir.async_refresh_issues(
             self.hass,
             DOMAIN,
-            issue_ids=[ISSUE_STATE_REPORTS_REFUSED],
+            issue_ids=[self._refusal_issue_id],
             config_entry_id=self.entry.entry_id,
         ):
             pass
@@ -751,13 +758,13 @@ class StateReporter:
         with ir.async_refresh_issues(
             self.hass,
             DOMAIN,
-            issue_ids=[ISSUE_STATE_REPORTS_REFUSED],
+            issue_ids=[self._refusal_issue_id],
             config_entry_id=self.entry.entry_id,
         ):
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
-                ISSUE_STATE_REPORTS_REFUSED,
+                self._refusal_issue_id,
                 config_entry_id=self.entry.entry_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,

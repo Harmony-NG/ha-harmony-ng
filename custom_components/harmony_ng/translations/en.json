@@ -408,7 +408,10 @@
   },
   "exceptions": {
     "hub_busy": {
-      "message": "The Hub is busy with another activity change."
+      "message": "The Hub is busy. Try again in a moment."
+    },
+    "ir_not_supported": {
+      "message": "The Hub cannot send this infrared command: {error}"
     },
     "auth_failed": {
       "message": "The Hub refused the stored token."

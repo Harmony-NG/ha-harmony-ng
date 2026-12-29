@@ -7,7 +7,7 @@ from typing import Final
 from homeassistant.const import Platform
 
 DOMAIN: Final = "harmony_ng"
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 
 MANUFACTURER: Final = "Logitech"
 MODEL_HUB: Final = "Harmony Hub"
@@ -88,7 +88,7 @@ POWER_OFF_LABEL: Final = "PowerOff"
 # Infrared emitter entities, one per output
 IR_EMITTERS: Final = {"ir_front": 1, "ir_jack1": 2, "ir_jack2": 4}
 
-RELEASE_URL: Final = "https://github.com/iranl/harmony-ng/releases"
+RELEASE_URL: Final = "https://github.com/Harmony-NG/harmony-ng/releases"
 UPDATE_CHECK_INTERVAL_HOURS: Final = 24
 
 # Child devices: configured IR and Bluetooth devices of the Hub

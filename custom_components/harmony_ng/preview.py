@@ -29,8 +29,9 @@ LEAVING: Final = (
     "a screen button, an activity, a power sequence or a Combined device uses it."
 )
 REMOTES: Final = (
-    "The remotes do not list Home Assistant devices yet. Bind their commands to keys or screen "
-    "buttons in the Hub's web app (Remotes); those work on every remote."
+    "A touchscreen remote with firmware 4.1 or newer lists these devices under Home Assistant, "
+    "after a sync. Their commands can also be bound to keys and screen buttons in the Hub's web "
+    "app (Remotes); those work on every remote."
 )
 
 _MARKDOWN = re.compile(r"([\\`*_\[\]<>|~#])")

@@ -26,8 +26,10 @@ from custom_components.harmony_ng.pyharmonyng import (
     UpdateStatus,
     parse,
 )
+from custom_components.harmony_ng.repairs import entry_issue_id
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 from .bridge_hub import FakeBridgeHub
 from .pyharmonyng.conftest import load_frames, load_json
@@ -61,6 +63,7 @@ class FakeTransport:
         self.on_event: Any = None
         self.on_connection: Any = None
         self.on_snapshot: Any = None
+        self.on_auth_failed: Any = None
         self.on_bridge_frame: Any = None
         self.auth = AuthInfo(auth_enabled=True, authenticated=True, username="ha", role="admin")
         # Replies to bridge requests, one per request; an ok ack when empty
@@ -83,10 +86,13 @@ class FakeTransport:
     def connected(self) -> bool:
         return self._connected
 
-    def set_callbacks(self, *, on_event: Any, on_connection: Any, on_snapshot: Any) -> None:
+    def set_callbacks(
+        self, *, on_event: Any, on_connection: Any, on_snapshot: Any, on_auth_failed: Any = None
+    ) -> None:
         self.on_event = on_event
         self.on_connection = on_connection
         self.on_snapshot = on_snapshot
+        self.on_auth_failed = on_auth_failed
 
     def set_token(self, token: str | None) -> None:
         self.calls.append(("set_token", (token,)))
@@ -265,6 +271,15 @@ class FakeTransport:
         self._connected = True
         self.on_snapshot((snapshot or self.snapshot).with_gap(gap))
         self.on_connection(True)
+
+
+def get_issue(
+    hass: HomeAssistant, issue: str, entry: MockConfigEntry | None = None
+) -> ir.IssueEntry | None:
+    """Return the entry's repair issue, if raised; of the only entry when none is given."""
+    if entry is None:
+        (entry,) = hass.config_entries.async_entries(DOMAIN)
+    return ir.async_get(hass).async_get_issue(DOMAIN, entry_issue_id(issue, entry.entry_id))
 
 
 @pytest.fixture

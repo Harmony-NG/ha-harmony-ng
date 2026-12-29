@@ -9,12 +9,13 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.device_registry import ChildDeviceInfo, DeviceInfo
-from homeassistant.helpers.typing import UNDEFINED, UndefinedType
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.typing import Undefined
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -62,13 +63,15 @@ from .pyharmonyng import (
     Snapshot,
     UpdateStateEvent,
 )
-from .repairs import async_refresh_discovery_issue
+from .repairs import async_refresh_discovery_issue, entry_issue_id
 from .transport import HarmonyNgTransport
 
 _LOGGER = logging.getLogger(__name__)
 
 REFETCH_COOLDOWN = 2.0
 """Seconds to coalesce inventory refetches after config changes."""
+REFETCH_RETRY = 30.0
+"""Seconds before a failed refetch is tried again: there is no polling that would."""
 
 type ButtonListener = Callable[[RemoteButton], None]
 type IrListener = Callable[[IrSignal], None]
@@ -220,10 +223,13 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         self._discovery_checked = False
         self._ha_discovery: bool | None = None
         self._inventory_loaded = False
+        self._refetch_failed = False
+        self._refetch_unsub: CALLBACK_TYPE | None = None
         transport.set_callbacks(
             on_event=self._handle_event,
             on_connection=self._handle_connection,
             on_snapshot=self._handle_snapshot,
+            on_auth_failed=self._handle_auth_failed,
         )
 
     @property
@@ -274,9 +280,9 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
 
     async def _async_update_data(self) -> HubState:
         """Fetch activities and inventory; everything else comes from events."""
-        base = self.data or self._state
-        if base is None:
+        if self._state is None:
             raise UpdateFailed("the coordinator was not set up")
+        self._cancel_refetch_retry()
         try:
             # The Hub lists PowerOff (-1) with the activities; core leaves it out too
             activities = tuple(
@@ -290,7 +296,20 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
         except HarmonyNgError as err:
-            raise UpdateFailed(f"cannot read the Hub's configuration: {err}") from err
+            if self.data is None or not self._state.connected:
+                # The next snapshot reads it again
+                self._refetch_failed = True
+                raise UpdateFailed(f"cannot read the Hub's configuration: {err}") from err
+            # The socket is up and events still arrive: keep the entities, with the
+            # configuration read last, and try again
+            if not self._refetch_failed:
+                _LOGGER.warning("Cannot read the Hub's configuration, trying again: %s", err)
+            self._refetch_failed = True
+            self._refetch_unsub = async_call_later(
+                self.hass, REFETCH_RETRY, self._async_retry_refetch
+            )
+            return self._state
+        self._refetch_failed = False
         # Devices this integration exported (API.md 12.3) are Home Assistant's own
         # entities: they get no device or entity here, so nothing loops back. The bridge
         # reads them apart, for the names and the room on the Hub they hold
@@ -298,6 +317,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             tuple(d for d in fetched.devices if d.ha_key is None),
             ha_devices=tuple(d for d in fetched.devices if d.ha_key is not None),
         )
+        # The state now, not the one from before the requests: events went on meanwhile
+        base = self._state
         self._state = replace(
             base, activities=activities, inventory=inventory, received_at=dt_util.utcnow()
         )
@@ -306,8 +327,26 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         self._async_refresh_devices(base, self._state)
         return self._state
 
+    @callback
+    def _async_refetch(self) -> None:
+        self.config_entry.async_create_background_task(
+            self.hass, self.async_request_refresh(), "harmony_ng refetch"
+        )
+
+    @callback
+    def _async_retry_refetch(self, _now: datetime) -> None:
+        self._refetch_unsub = None
+        self._async_refetch()
+
+    @callback
+    def _cancel_refetch_retry(self) -> None:
+        if self._refetch_unsub is not None:
+            self._refetch_unsub()
+            self._refetch_unsub = None
+
     async def async_shutdown(self) -> None:
         """Close the transport with the coordinator."""
+        self._cancel_refetch_retry()
         await super().async_shutdown()
         await self.transport.disconnect()
 
@@ -522,9 +561,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
                 ir_listener(event.signal)
         self._set_state(new_state)
         if isinstance(event, ConfigChangedEvent) and event.inventory_changed:
-            self.config_entry.async_create_background_task(
-                self.hass, self.async_request_refresh(), "harmony_ng refetch"
-            )
+            self._async_refetch()
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
@@ -532,10 +569,12 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         if connected or state is None:
             return
         self._state = replace(state, connected=False)
-        if self.data is not None:
-            self.async_set_update_error(
-                HarmonyNgConnectionError("the connection to the Hub dropped")
-            )
+        if self.data is not None and self.last_update_success:
+            # Not async_set_update_error, which logs an error: a Hub that restarts is none
+            _LOGGER.info("The connection to the Hub dropped")
+            self.last_exception = HarmonyNgConnectionError("the connection to the Hub dropped")
+            self.last_update_success = False
+            self.async_update_listeners()
 
     @callback
     def _handle_snapshot(self, snapshot: Snapshot) -> None:
@@ -549,12 +588,17 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         self._set_state(new_state)
         for listener in list(self._connect_listeners):
             listener()
-        if snapshot.gap or (
-            state is not None and dict(state.config_files) != dict(new_state.config_files)
+        if (
+            snapshot.gap
+            or self._refetch_failed
+            or (state is not None and dict(state.config_files) != dict(new_state.config_files))
         ):
-            self.config_entry.async_create_background_task(
-                self.hass, self.async_request_refresh(), "harmony_ng refetch"
-            )
+            self._async_refetch()
+
+    @callback
+    def _handle_auth_failed(self) -> None:
+        """Ask for a new token: the Hub refused this one on a reconnect."""
+        self.config_entry.async_start_reauth(self.hass)
 
     @callback
     def _set_state(self, state: HubState) -> None:
@@ -570,8 +614,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             # Hub follows config_changed with more events (ha_bridge) within the
             # refetch cooldown. With no polling interval it adds nothing else.
             if self.data is not None and not self.last_update_success:
-                # async_set_update_error logged the loss; nothing in Home
-                # Assistant logs the way back when no refresh brings it
+                # Nothing in Home Assistant logs the way back when no refresh brings it
                 _LOGGER.info("The connection to the Hub is back")
             self.data = state
             self.last_update_success = True
@@ -710,21 +753,35 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
         )
         if device is None:
             return False
+        entity_registry = er.async_get(self.hass)
+        renamed = [
+            (entry, remote_id + entry.unique_id[len(old_identifier) :])
+            for entry in er.async_entries_for_device(
+                entity_registry, device.id, include_disabled_entities=True
+            )
+            if isinstance(entry.unique_id, str) and entry.unique_id.startswith(old_identifier)
+        ]
+        # Another Hub, or another slot of this one, may still list the same remote
+        if device_registry.async_get_device_by_identifier(
+            (DOMAIN, remote_id), self.config_entry.entry_id
+        ) is not None or any(
+            entity_registry.async_get_entity_id(entry.domain, entry.platform, unique_id)
+            for entry, unique_id in renamed
+        ):
+            _LOGGER.warning(
+                "The remote in slot %s is also listed in another slot or on another Hub; unpair "
+                "it there, then reload this Hub",
+                slot,
+            )
+            return False
         # The live entities first, so none of them shows the remote as gone meanwhile
         for listener in list(self._rekey_listeners):
             listener(old_identifier, remote_id)
         device_registry.async_update_device(
             device.id, new_identifiers={(DOMAIN, remote_id)}, serial_number=remote_id
         )
-        entity_registry = er.async_get(self.hass)
-        for entry in er.async_entries_for_device(
-            entity_registry, device.id, include_disabled_entities=True
-        ):
-            if isinstance(entry.unique_id, str) and entry.unique_id.startswith(old_identifier):
-                entity_registry.async_update_entity(
-                    entry.entity_id,
-                    new_unique_id=remote_id + entry.unique_id[len(old_identifier) :],
-                )
+        for entry, unique_id in renamed:
+            entity_registry.async_update_entity(entry.entity_id, new_unique_id=unique_id)
         _LOGGER.info("Remote in slot %s now identified by its unit id", slot)
         return True
 
@@ -784,8 +841,8 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
     ) -> None:
         """Update the fields that changed; None means unknown and is skipped."""
 
-        def changed(value: str | None, current: str | None) -> str | UndefinedType:
-            return value if value is not None and value != current else UNDEFINED
+        def changed(value: str | None, current: str | None) -> str | Undefined:
+            return value if value is not None and value != current else Undefined
 
         fields = {
             "model": changed(model, device.model),
@@ -794,7 +851,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
             "hw_version": changed(hw_version, device.hw_version),
             "serial_number": changed(serial_number, device.serial_number),
         }
-        if all(value is UNDEFINED for value in fields.values()):
+        if all(value is Undefined for value in fields.values()):
             return
         dr.async_get(self.hass).async_update_device(
             device.id,
@@ -944,15 +1001,19 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
     ) -> None:
         """Keep this entry's repair issues in step with what the Hub reports."""
         entry_id = self.config_entry.entry_id
-        issue_ids = [ISSUE_FIRMWARE_TOO_OLD, ISSUE_LEGACY_ENABLED]
+        firmware_issue_id = entry_issue_id(ISSUE_FIRMWARE_TOO_OLD, entry_id)
+        legacy_issue_id = entry_issue_id(ISSUE_LEGACY_ENABLED, entry_id)
         with ir.async_refresh_issues(
-            self.hass, DOMAIN, issue_ids=issue_ids, config_entry_id=entry_id
+            self.hass,
+            DOMAIN,
+            issue_ids=[firmware_issue_id, legacy_issue_id],
+            config_entry_id=entry_id,
         ):
             if firmware_too_old is not None:
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,
-                    ISSUE_FIRMWARE_TOO_OLD,
+                    firmware_issue_id,
                     config_entry_id=entry_id,
                     is_fixable=False,
                     severity=ir.IssueSeverity.ERROR,
@@ -966,7 +1027,7 @@ class HarmonyNgCoordinator(DataUpdateCoordinator[HubState]):
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,
-                    ISSUE_LEGACY_ENABLED,
+                    legacy_issue_id,
                     config_entry_id=entry_id,
                     is_fixable=False,
                     severity=ir.IssueSeverity.WARNING,

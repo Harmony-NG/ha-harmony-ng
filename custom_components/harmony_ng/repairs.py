@@ -35,6 +35,15 @@ def _device_names(devices: list[dr.DeviceEntry]) -> str:
     return ", ".join(sorted(d.name_by_user or d.name or d.id for d in devices))
 
 
+def entry_issue_id(issue: str, entry_id: str) -> str:
+    """Return the id of a config entry's own issue.
+
+    Two Hubs can have the same problem at once: with one id for both, the issue of one entry
+    would take the place of the other's. The translation key stays the bare `issue`.
+    """
+    return f"{issue}_{entry_id}"
+
+
 @callback
 def async_refresh_discovery_issue(
     hass: HomeAssistant, entry_id: str, title: str, hub_id: str, ha_discovery: bool | None
@@ -45,14 +54,13 @@ def async_refresh_discovery_issue(
     `mqtt_status`) leaves it None, which is not the same as off.
     """
     orphans = async_find_discovery_orphans(hass, hub_id) if ha_discovery is False else []
-    with ir.async_refresh_issues(
-        hass, DOMAIN, issue_ids=[ISSUE_MQTT_DISCOVERY_ORPHANS], config_entry_id=entry_id
-    ):
+    issue_id = entry_issue_id(ISSUE_MQTT_DISCOVERY_ORPHANS, entry_id)
+    with ir.async_refresh_issues(hass, DOMAIN, issue_ids=[issue_id], config_entry_id=entry_id):
         if orphans:
             ir.async_create_issue(
                 hass,
                 DOMAIN,
-                ISSUE_MQTT_DISCOVERY_ORPHANS,
+                issue_id,
                 config_entry_id=entry_id,
                 data={DATA_HUB_ID: hub_id},
                 is_fixable=True,

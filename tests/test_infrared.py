@@ -57,13 +57,25 @@ async def test_send(
     name, (frequency, timings, port, repeats) = fake_transport.commands()[0]
     assert name == "ir_raw"
     assert frequency == 38000
-    assert timings == command.get_raw_timings()
+    # The timings hold both repeats; their gaps of 96 ms are cut to what the Hub takes
+    raw = command.get_raw_timings()
+    assert min(raw) < -65535
+    assert timings == [max(-65535, timing) for timing in raw]
     assert port == 1
-    assert repeats == 2
+    assert repeats == 1
     assert hass.states.get(FRONT).state != "unknown"
 
     fake_transport.errors["ir_raw"] = HarmonyNgConnectionError("dropped")
     with pytest.raises(HomeAssistantError, match="Cannot reach the Hub"):
+        await async_send_command(hass, FRONT, NECCommand(address=1, command=2))
+
+
+async def test_what_the_hub_cannot_send(
+    hass: HomeAssistant, init_integration: MockConfigEntry, fake_transport: FakeTransport
+) -> None:
+    """The library refuses a carrier or a length outside what the Hub takes."""
+    fake_transport.errors["ir_raw"] = ValueError("at most 2048 timings")
+    with pytest.raises(HomeAssistantError, match="at most 2048 timings"):
         await async_send_command(hass, FRONT, NECCommand(address=1, command=2))
 
 

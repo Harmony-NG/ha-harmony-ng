@@ -35,7 +35,7 @@ from homeassistant.util import color as color_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
-from .conftest import HUB_ID, FakeTransport
+from .conftest import HUB_ID, FakeTransport, get_issue
 from .test_bridge import OTHER, later, until
 from .test_export import AC, add, build, climate_offer
 
@@ -503,7 +503,7 @@ async def answered(entry: MockConfigEntry, hub: FakeBridgeHub, count: int) -> No
 
 
 def issue(hass: HomeAssistant) -> ir.IssueEntry | None:
-    return ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_STATE_REPORTS_REFUSED)
+    return get_issue(hass, ISSUE_STATE_REPORTS_REFUSED)
 
 
 @pytest.fixture

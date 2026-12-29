@@ -900,6 +900,35 @@ async def test_area_from_the_device(hass: HomeAssistant) -> None:
     assert built.area == "Kitchen"
 
 
+async def test_area_of_a_child_device(hass: HomeAssistant) -> None:
+    """An outlet of a power strip is in the strip's area; a button's group stays where it was."""
+    garage = ar.async_get(hass).async_create("Garage")
+    owner = MockConfigEntry(domain="demo")
+    owner.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    strip = devices.async_get_or_create(
+        config_entry_id=owner.entry_id, identifiers={("demo", "strip")}, name="Power strip"
+    )
+    devices.async_update_device(strip.id, area_id=garage.id)
+    outlet = devices.async_get_or_create_child(
+        config_entry_id=owner.entry_id,
+        identifiers={("demo", "outlet")},
+        name="Outlet 1",
+        parent_device_id=strip.id,
+    )
+    registry = er.async_get(hass)
+    switch = registry.async_get_or_create(
+        "switch", "demo", "outlet", device_id=outlet.id, original_name="Outlet"
+    )
+    reset = registry.async_get_or_create(
+        "button", "demo", "reset", device_id=outlet.id, original_name="Reset"
+    )
+    catalog = build(hass, switch, reset)
+    assert catalog.device(switch.id).area == "Garage"
+    # Its key holds the area: another one would lose the keys bound to it on the Hub
+    assert catalog.device("area:none:run") is not None
+
+
 async def test_stored_names_win(hass: HomeAssistant) -> None:
     """12.2: a command's name never changes; a new one may not take a stored one."""
     movie = add(hass, "scene.movie", name="Film")
@@ -945,6 +974,27 @@ async def test_device_names(hass: HomeAssistant) -> None:
     assert names[odd.id] == "Odd switch"
     assert names[long.id] == "é" * 31
     assert len(names[long.id].encode()) <= 63
+
+
+@pytest.mark.parametrize(
+    ("area_name", "second"),
+    [
+        ("W" * 51, "Lamp (" + "W" * 51 + ")"),
+        # Nothing, or next to nothing, of the name would be left
+        ("W" * 57, "Lamp 2"),
+        ("Комната для гостей на втором этаже", "Lamp 2"),
+        ("W" * 90, "Lamp 2"),
+    ],
+)
+async def test_two_of_a_name_in_an_area_with_a_long_name(
+    hass: HomeAssistant, area_name: str, second: str
+) -> None:
+    """12.2: a device's name has at most 63 bytes, or the Hub refuses the whole catalog."""
+    area = ar.async_get(hass).async_create(area_name)
+    one = add(hass, "light.lamp", name="Lamp", area_id=area.id)
+    two = add(hass, "light.lamp_2", name="Lamp", area_id=area.id)
+    names = [device.name for device in build(hass, one, two).devices]
+    assert names == ["Lamp", second]
 
 
 def on_device(

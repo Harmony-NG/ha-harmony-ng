@@ -16,7 +16,7 @@ from math import ceil
 import time
 from typing import Any, Final
 
-from homeassistant.components.climate.const import ATTR_TARGET_TEMP_STEP, DATA_COMPONENT
+from homeassistant.components.climate.const import DATA_COMPONENT, ClimateEntityCapabilityAttribute
 from homeassistant.components.cover import CoverState
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -37,7 +37,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .change import changed, sent_value, service_value
+from .change import changed, past_rounding, sent_value, service_value
 from .const import (
     CONF_EXPORT,
     DOMAIN,
@@ -55,6 +55,7 @@ from .export import (
     LeftOut,
     Profile,
     build_catalog,
+    clean_text,
     is_number,
     reliable,
 )
@@ -69,6 +70,7 @@ from .pyharmonyng import (
     HarmonyNgError,
     HarmonyNgProtocolError,
 )
+from .repairs import entry_issue_id
 from .transport import HarmonyNgTransport
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,6 +82,8 @@ CHANGE_DELAY: Final = 1.0
 """Seconds to gather registry changes into one catalog."""
 APPLYING_RETRY: Final = 2.0
 """Seconds before sending again after 409 with `"reason": "applying"`."""
+MAX_ERROR: Final = 200
+"""Bytes of a failed command's error sent to the Hub."""
 CATALOG_REPLY_WITHIN: Final = 30.0
 """Seconds to wait for the catalog's ack: the Hub answers once the catalog is applied."""
 QUEUE_WAIT: Final = 10.0
@@ -547,11 +551,15 @@ class HaBridge:
         for listener in list(self._accepted_listeners):
             listener()
 
+    @property
+    def _issue_ids(self) -> list[str]:
+        return [entry_issue_id(issue, self.entry.entry_id) for issue in BRIDGE_ISSUES]
+
     @callback
     def _clear_issues(self) -> None:
         self._refused_since_ack = False
         with ir.async_refresh_issues(
-            self.hass, DOMAIN, issue_ids=BRIDGE_ISSUES, config_entry_id=self.entry.entry_id
+            self.hass, DOMAIN, issue_ids=self._issue_ids, config_entry_id=self.entry.entry_id
         ):
             pass
 
@@ -559,12 +567,12 @@ class HaBridge:
     def _refused(self, issue: str, placeholders: dict[str, str]) -> None:
         self._refused_since_ack = True
         with ir.async_refresh_issues(
-            self.hass, DOMAIN, issue_ids=BRIDGE_ISSUES, config_entry_id=self.entry.entry_id
+            self.hass, DOMAIN, issue_ids=self._issue_ids, config_entry_id=self.entry.entry_id
         ):
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
-                issue,
+                entry_issue_id(issue, self.entry.entry_id),
                 config_entry_id=self.entry.entry_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
@@ -649,15 +657,12 @@ class HaBridge:
         `target_temp_step` is in the entity's unit: from 64 °F a thermostat with whole Celsius
         degrees rounds 65 back to 18 °C, which is 64 again.
         """
-        step = state.attributes.get(ATTR_TARGET_TEMP_STEP)
+        step = state.attributes.get(ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP)
         if command.unit != UnitOfTemperature.FAHRENHEIT or not is_number(step):
             return 0
         component = self.hass.data.get(DATA_COMPONENT)
         entity = component.get_entity(command.entity_id) if component is not None else None
-        # Home Assistant before 2026.12 has only the second name
-        unit = getattr(entity, "native_temperature_unit", None) or getattr(
-            entity, "temperature_unit", None
-        )
+        unit = getattr(entity, "native_temperature_unit", None)
         return ceil(step * 1.8) if unit == UnitOfTemperature.CELSIUS else 0
 
     def _service_call(
@@ -685,6 +690,10 @@ class HaBridge:
         by = frame.get("by")
         if by is None:
             data = command.service_data(frame.get("value"), state)
+            if command.unit is not None and command.value_field is not None:
+                data[command.value_field] = past_rounding(
+                    command, data[command.value_field], state, self._least_step(command, state)
+                )
         else:
             last = self._sent.get(device_key, {}).get(command_key)
             value = changed(
@@ -819,7 +828,9 @@ class _Result:
             "ok": ok,
         }
         if error is not None:
-            frame["error"] = error
+            # Some integrations put a device's whole answer in it, and the Hub closes the
+            # connection of a client whose frame is longer than 4095 bytes
+            frame["error"] = clean_text(error, MAX_ERROR)
         bridge = self._bridge
         bridge.entry.async_create_background_task(
             bridge.hass, _send(bridge.transport, frame), f"{DOMAIN} ha_command_result"

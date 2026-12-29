@@ -24,7 +24,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 
-from .conftest import HOST, HUB_ID, FakeTransport
+from .conftest import HOST, HUB_ID, FakeTransport, get_issue
 from .pyharmonyng.conftest import load_json
 from .test_config_flow import zeroconf_info
 
@@ -94,7 +94,7 @@ async def test_mqtt_entry_becomes_an_api_entry_with_the_same_entities(
     assert registry_identity(hass, entry.entry_id) == entities
     assert device_identity(hass, entry.entry_id) == devices
     assert removed == []
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_HOST_MISSING) is None
+    assert get_issue(hass, ISSUE_HOST_MISSING) is None
 
 
 async def test_api_entry_drops_the_transport_keys(
@@ -173,7 +173,7 @@ async def test_entry_without_a_host_asks_for_reconfigure(
     assert entry.minor_version == 2
     assert "transport" not in entry.data
     assert fake_transport.calls == []
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_HOST_MISSING)
+    issue = get_issue(hass, ISSUE_HOST_MISSING)
     assert issue is not None
     assert issue.config_entry_id == entry.entry_id
     assert issue.severity is ir.IssueSeverity.ERROR
@@ -203,7 +203,7 @@ async def test_entry_without_a_host_asks_for_reconfigure(
     assert entry.data[CONF_HOST] == HOST
     assert ("connect", ()) in fake_transport.calls
     assert entry.runtime_data.coordinator.data is not None
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_HOST_MISSING) is None
+    assert get_issue(hass, ISSUE_HOST_MISSING) is None
 
 
 async def test_unload_entry_without_a_host(
@@ -225,7 +225,7 @@ async def test_rediscovery_gives_an_entry_without_a_host_its_address(
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_HOST_MISSING) is not None
+    assert get_issue(hass, ISSUE_HOST_MISSING) is not None
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info()
@@ -236,4 +236,4 @@ async def test_rediscovery_gives_an_entry_without_a_host_its_address(
     assert entry.data[CONF_HOST] == HOST
     assert entry.state is ConfigEntryState.LOADED
     assert ("connect", ()) in fake_transport.calls
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_HOST_MISSING) is None
+    assert get_issue(hass, ISSUE_HOST_MISSING) is None

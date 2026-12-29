@@ -20,11 +20,12 @@ from homeassistant.components.infrared import (
     InfraredReceiverEntityDescription,
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from . import HarmonyNgConfigEntry
-from .const import IR_EMITTERS
+from .const import DOMAIN, IR_EMITTERS
 from .coordinator import HarmonyNgCoordinator
 from .entity import HarmonyNgEntity
 from .helpers import hub_call
@@ -35,6 +36,8 @@ _LOGGER = logging.getLogger(__name__)
 # A request to start capture that failed (one sent right after the Hub came back can
 # be lost) is tried again while the Hub does not report capture on
 CAPTURE_RETRY_AFTER = timedelta(seconds=30)
+# The longest mark or space the Hub takes, in microseconds (API.md 5.4)
+MAX_TIMING = 65535
 
 EMITTERS: tuple[InfraredEmitterEntityDescription, ...] = tuple(
     InfraredEmitterEntityDescription(key=key, entity_registry_enabled_default=(port == 1))
@@ -78,15 +81,24 @@ class HarmonyNgInfraredEmitter(HarmonyNgEntity, InfraredEmitterEntity):
         return super().available and self.state_data.has(CAP_IR_RAW)
 
     async def async_send_command(self, command: InfraredCommand) -> None:
-        """Send the command's raw timings on this output."""
-        await hub_call(
-            self.coordinator.transport.ir_raw(
-                command.modulation,
-                command.get_raw_timings(),
-                self._port,
-                max(1, command.repeat_count),
+        """Send the command's raw timings on this output.
+
+        They hold the command's repeats, so the Hub gets no repeat count. The gap before a
+        repeat can be longer than the Hub takes (96 ms for NEC); it is shortened, since sending
+        the repeats one by one would put the network's delays between them.
+        """
+        timings = [max(-MAX_TIMING, min(MAX_TIMING, t)) for t in command.get_raw_timings()]
+        try:
+            await hub_call(
+                self.coordinator.transport.ir_raw(command.modulation, timings, self._port, 1)
             )
-        )
+        except ValueError as err:
+            # Outside what the Hub takes: its carrier, or more than 2048 timings
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="ir_not_supported",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
 
 class HarmonyNgInfraredReceiver(HarmonyNgEntity, InfraredReceiverEntity):

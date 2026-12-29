@@ -41,18 +41,13 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
-from homeassistant.helpers import (
-    area_registry as ar,
-    device_registry as dr,
-    entity_registry as er,
-    issue_registry as ir,
-)
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from homeassistant.util.yaml import load_yaml_dict
 
 from .bridge_hub import ADMIN_TOKEN, USER_TOKEN, FakeBridgeHub
-from .conftest import HUB_ID, FakeTransport
+from .conftest import HUB_ID, FakeTransport, get_issue
 from .test_export import add
 
 OTHER = "0123456789abcdef0123456789abcdef"
@@ -108,11 +103,8 @@ def allow_change(entry: MockConfigEntry, hub: FakeBridgeHub) -> None:
 
 
 def issues(hass: HomeAssistant) -> set[str]:
-    return {issue_id for (domain, issue_id) in ir.async_get(hass).issues if domain == DOMAIN} & {
-        ISSUE_BRIDGE_NOT_ADMIN,
-        ISSUE_BRIDGE_OTHER_INSTANCE,
-        ISSUE_BRIDGE_REFUSED,
-    }
+    bridge_issues = (ISSUE_BRIDGE_NOT_ADMIN, ISSUE_BRIDGE_OTHER_INSTANCE, ISSUE_BRIDGE_REFUSED)
+    return {issue for issue in bridge_issues if get_issue(hass, issue)}
 
 
 @pytest.fixture
@@ -301,7 +293,7 @@ async def test_another_instance_holds_the_hub(
     entry = await set_up(hass, bridge_hub, lamp)
     await until(lambda: issues(hass))
     assert issues(hass) == {ISSUE_BRIDGE_OTHER_INSTANCE}
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BRIDGE_OTHER_INSTANCE)
+    issue = get_issue(hass, ISSUE_BRIDGE_OTHER_INSTANCE)
     assert issue is not None
     assert issue.translation_placeholders["stored"] == f"Cottage ({OTHER})"
     assert bridge_hub.answers[0]["reason"] == "instance"
@@ -327,7 +319,7 @@ async def test_refusals_raise_a_repair_until_a_catalog_passes(
     er.async_get(hass).async_update_entity(tv.entity_id, name="den tv")
     later(hass, 1.1)
     await until(lambda: issues(hass))
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BRIDGE_REFUSED)
+    issue = get_issue(hass, ISSUE_BRIDGE_REFUSED)
     assert issue is not None
     assert "Den TV" not in issue.translation_placeholders["error"]
     assert "den tv (Hub device 70329999)" in issue.translation_placeholders["error"]
@@ -339,10 +331,7 @@ async def test_refusals_raise_a_repair_until_a_catalog_passes(
         await until(lambda code=code: bridge_hub.answers[-1].get("code") == code)
         await until(
             lambda code=code: (
-                str(code)
-                in ir.async_get(hass)
-                .async_get_issue(DOMAIN, ISSUE_BRIDGE_REFUSED)
-                .translation_placeholders["error"]
+                str(code) in get_issue(hass, ISSUE_BRIDGE_REFUSED).translation_placeholders["error"]
             )
         )
         setattr(bridge_hub, flag, False)
@@ -421,7 +410,7 @@ async def test_a_clash_with_a_new_device(hass: HomeAssistant, bridge_hub: FakeBr
     assert bridge_hub.answers[-1]["clashes"] == [
         {"key": number.id, "name": str(first + 2), "device": None}
     ]
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BRIDGE_REFUSED)
+    issue = get_issue(hass, ISSUE_BRIDGE_REFUSED)
     assert issue is not None
     assert f"{first + 2} (the id of a new device)" in issue.translation_placeholders["error"]
     assert "None" not in issue.translation_placeholders["error"]
@@ -759,6 +748,23 @@ async def test_the_export_step_offers_climate(
         await hass.config_entries.async_unload(entry.entry_id)
     finally:
         await hub.close()
+
+
+async def test_a_long_error_is_cut(
+    hass: HomeAssistant, bridge_hub: FakeBridgeHub, lamp: er.RegistryEntry
+) -> None:
+    """The Hub closes the bridge's connection for a result of 4096 bytes or more."""
+    text = "Error from the bulb:\n<html>" + "é" * 5000
+    async_mock_service(hass, "light", "turn_on", raise_exception=HomeAssistantError(text))
+    entry = await set_up(hass, bridge_hub, lamp)
+    await acked(entry)
+    result = await bridge_hub.command(lamp.id, "on")
+    assert result is not None
+    assert result["ok"] is False
+    assert result["error"].startswith("Error from the bulb: html")
+    assert len(result["error"].encode()) <= 200
+    assert bridge_hub.connections == 1
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_command_errors(
@@ -1617,7 +1623,7 @@ async def test_a_409_is_read_by_its_reason(
     await until(lambda: issues(hass))
     # Without a reason it is no retry, whatever the text says: a repair shows it
     assert issues(hass) == {ISSUE_BRIDGE_REFUSED}
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_BRIDGE_REFUSED)
+    issue = get_issue(hass, ISSUE_BRIDGE_REFUSED)
     assert issue is not None
     assert issue.translation_placeholders["error"] == "409: catalog being applied"
     later(hass, 2.1)
