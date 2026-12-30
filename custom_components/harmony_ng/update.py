@@ -42,6 +42,9 @@ SCAN_INTERVAL = timedelta(hours=UPDATE_CHECK_INTERVAL_HOURS)
 # A failed check (often right after the Hub boots, before it reaches the internet) is
 # retried after this, instead of waiting for the next daily check
 RETRY_AFTER = timedelta(minutes=15)
+# A Hub that answers but cannot read its update source may have no internet at all, and
+# one such check can keep it busy for minutes: the wait doubles each time, up to this
+UNREAD_RETRY_MAX = timedelta(hours=6)
 # An install is followed for minutes; with a semaphore a second click would wait for
 # it and then start the update again, instead of being refused as in progress
 PARALLEL_UPDATES = 0
@@ -93,6 +96,7 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
         self._failing = False
         self._was_available = True
         self._retry_unsub: CALLBACK_TYPE | None = None
+        self._unread_retry = RETRY_AFTER
         self._installing = False
         # Following an install by push: a hub object changed, and what it showed so far
         self._hub_changed = asyncio.Event()
@@ -245,7 +249,11 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
         )
 
     async def async_update(self) -> None:
-        """Ask the Hub to check for a release; retry soon when the check fails."""
+        """Ask the Hub to check for a release; retry when the check fails.
+
+        A check that could not read the update source counts as failed, but the Hub's
+        status is shown all the same, with the reason as its message.
+        """
         if self._installing:
             # The install follows the update itself and checks when it ends
             return
@@ -253,15 +261,17 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
         try:
             status = await self.coordinator.transport.update_check()
         except HarmonyNgError as err:
-            if not self._failing:
-                _LOGGER.info("The Hub's release check failed, retrying in %s: %s", RETRY_AFTER, err)
-            self._failing = True
-            self._schedule_retry()
+            self._check_failed(str(err), RETRY_AFTER)
             return
-        if self._failing:
-            _LOGGER.info("The Hub's release check works again")
-        self._failing = False
-        self._cancel_retry()
+        if status.source_unread:
+            self._check_failed(status.message, self._unread_retry)
+            self._unread_retry = min(self._unread_retry * 2, UNREAD_RETRY_MAX)
+        else:
+            if self._failing:
+                _LOGGER.info("The Hub's release check works again")
+            self._failing = False
+            self._unread_retry = RETRY_AFTER
+            self._cancel_retry()
         self._set_status(status)
         if status.updating and self._pushed_state is None:
             # Started elsewhere (the web UI, another client): follow it, so the
@@ -294,9 +304,13 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
                     translation_placeholders={"name": entry.title},
                 )
 
-    def _schedule_retry(self) -> None:
+    def _check_failed(self, reason: str, retry_after: timedelta) -> None:
+        """Check again after `retry_after`; log only the first failure in a row."""
+        if not self._failing:
+            _LOGGER.info("The Hub's release check failed, retrying in %s: %s", retry_after, reason)
+        self._failing = True
         self._cancel_retry()
-        self._retry_unsub = async_call_later(self.hass, RETRY_AFTER, self._async_retry)
+        self._retry_unsub = async_call_later(self.hass, retry_after, self._async_retry)
 
     @callback
     def _async_retry(self, _now: object) -> None:
@@ -513,6 +527,7 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
         if self._pushed_updating and not updating and available:
             # An update started elsewhere ended: fresh versions and its result
             self._pushed_updating = False
+            self._unread_retry = RETRY_AFTER
             self._start_check()
             super()._handle_coordinator_update()
             return
@@ -522,5 +537,7 @@ class HarmonyNgFirmwareUpdate(HarmonyNgEntity, UpdateEntity):
         )
         if available and (came_back or version_changed):
             self._checked_version = self.installed_version
+            # Restarted or updated: its internet may be back
+            self._unread_retry = RETRY_AFTER
             self._start_check()
         super()._handle_coordinator_update()

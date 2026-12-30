@@ -29,13 +29,18 @@ class HarmonyNgBusyError(HarmonyNgError):
 
 
 class HarmonyNgApiError(HarmonyNgError):
-    """The Hub answered with an error."""
+    """The Hub answered with an error.
 
-    def __init__(self, message: str, *, code: int | None = None) -> None:
-        """Store the Hub's error text and the status code, when there is one."""
+    `status` is the Hub's own reason when it gives one: `source_unread` when a release
+    check could not read the update source. An error page of a proxy has none.
+    """
+
+    def __init__(self, message: str, *, code: int | None = None, status: str | None = None) -> None:
+        """Store the Hub's error text, the status code and its reason, when there is one."""
         super().__init__(message)
         self.message = message
         self.code = code
+        self.status = status
 
 
 class HarmonyNgUnsupportedError(HarmonyNgError):

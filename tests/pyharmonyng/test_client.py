@@ -102,6 +102,7 @@ async def test_error_mapping(client: HarmonyNgClient, hub: FakeHub) -> None:
     with pytest.raises(HarmonyNgApiError, match="HTTP 500") as info:
         await client.start_activity("123456")
     assert info.value.code == 500
+    assert info.value.status is None
 
     hub.responses["/api/activity"] = (200, {"success": False, "error": "unknown activity"})
     with pytest.raises(HarmonyNgApiError, match="unknown activity") as info:
@@ -244,6 +245,27 @@ async def test_update_apply_refused(client: HarmonyNgClient, hub: FakeHub) -> No
     with pytest.raises(HarmonyNgBusyError) as info:
         await client.update_apply()
     assert info.value.status is None
+
+
+async def test_update_check_source_unread(client: HarmonyNgClient, hub: FakeHub) -> None:
+    """The Hub's own reason tells its 502 from the one of a proxy in front of it."""
+    hub.responses["/api/update-check"] = (
+        502,
+        {
+            **load_json("update_check"),
+            "ok": False,
+            "status": "source_unread",
+            "error": "Could not read the update source",
+        },
+    )
+    with pytest.raises(HarmonyNgApiError, match="Could not read") as info:
+        await client.update_check()
+    assert (info.value.code, info.value.status) == (502, "source_unread")
+
+    hub.responses["/api/update-check"] = (502, "Bad gateway")
+    with pytest.raises(HarmonyNgApiError, match="HTTP 502") as info:
+        await client.update_check()
+    assert (info.value.code, info.value.status) == (502, None)
 
 
 async def test_update_check_outlives_the_request_timeout(

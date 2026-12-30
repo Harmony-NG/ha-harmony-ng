@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Firmware update entity, with firmware after 4.1.3: that firmware answers with an error when it
+  could not read its update source, for example without internet. The entity then still shows the
+  installed version, a repair for an incomplete kernel and an update that runs, instead of staying
+  unknown after a start of Home Assistant; its `message` says why the check failed. The next check
+  comes after 15 minutes, then after twice as long each time, up to 6 hours, since such a check can
+  keep the Hub busy for minutes. A reconnect and a good check start again at 15 minutes. A Hub that
+  does not answer at all is asked every 15 minutes, as before.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

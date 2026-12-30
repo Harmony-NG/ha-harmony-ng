@@ -12,6 +12,7 @@ from custom_components.harmony_ng.pyharmonyng import (
     Activity,
     AuthInfo,
     CommandAction,
+    HarmonyNgApiError,
     HarmonyNgClient,
     HarmonyNgConnectionError,
     HarmonyNgListener,
@@ -30,6 +31,10 @@ from . import (
     EventCallback,
     SnapshotCallback,
 )
+
+# The `status` of a release check that could not read the Hub's update source (firmware
+# after 4.1.3; an older Hub answers as if the check was good)
+SOURCE_UNREAD = "source_unread"
 
 
 class ApiTransport:
@@ -290,8 +295,19 @@ class ApiTransport:
         await self._client.activity_help_answer(device_id, on=on)
 
     async def update_check(self) -> UpdateStatus:
-        """Trigger the Hub's release check, then read the versions and state it knows."""
-        check = await self._client.update_check()
+        """Trigger the Hub's release check, then read the versions and state it knows.
+
+        A Hub that could not read its update source still knows its versions, what its
+        last good check found and whether its kernel is complete: that comes back with
+        `source_unread` and the reason as the message.
+        """
+        try:
+            check = await self._client.update_check()
+        except HarmonyNgApiError as err:
+            if err.status != SOURCE_UNREAD:
+                raise
+            status = await self._client.get_update_status()
+            return replace(status, message=err.message, source_unread=True)
         status = await self._client.get_update_status()
         return replace(
             status,

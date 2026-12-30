@@ -996,6 +996,8 @@ class UpdateStatus:
     kernel_incomplete: bool = False
     run: str | None = None
     """The id of the apply the state belongs to (`update_run`); None without a record of one."""
+    source_unread: bool = False
+    """The check could not read the Hub's update source: `message` says why, the rest is older."""
 
     @property
     def updating(self) -> bool:

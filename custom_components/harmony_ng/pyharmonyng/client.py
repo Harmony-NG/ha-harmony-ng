@@ -51,6 +51,11 @@ def _error_message(data: Any, fallback: str) -> str:
     return fallback
 
 
+def _error_status(data: Any) -> str | None:
+    status = data.get("status") if isinstance(data, Mapping) else None
+    return str(status) if status else None
+
+
 class HarmonyNgClient:
     """Asynchronous REST client.
 
@@ -145,12 +150,12 @@ class HarmonyNgClient:
         if status == 409:
             raise HarmonyNgBusyError(
                 _error_message(data, "the Hub is busy"),
-                status=str(data["status"])
-                if isinstance(data, Mapping) and data.get("status")
-                else None,
+                status=_error_status(data),
             )
         if status >= 400:
-            raise HarmonyNgApiError(_error_message(data, f"HTTP {status}"), code=status)
+            raise HarmonyNgApiError(
+                _error_message(data, f"HTTP {status}"), code=status, status=_error_status(data)
+            )
         if isinstance(data, Mapping) and (data.get("ok") is False or data.get("success") is False):
             raise HarmonyNgApiError(
                 _error_message(data, "the Hub refused the request"), code=status
@@ -351,7 +356,12 @@ class HarmonyNgClient:
         return UpdateStatus.from_json(await self._get("/api/update-status"))
 
     async def update_check(self) -> UpdateStatus:
-        """Ask the Hub to look for a newer release."""
+        """Ask the Hub to look for a newer release.
+
+        Raises:
+            HarmonyNgApiError: the Hub could not read its update source (`status`
+                source_unread; an older Hub answers as if the check was good).
+        """
         return UpdateStatus.from_json(
             await self._post("/api/update-check", time_limit=UPDATE_CHECK_TIMEOUT)
         )

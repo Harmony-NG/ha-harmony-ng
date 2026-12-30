@@ -240,13 +240,22 @@ async def test_update_during_an_activity_switch(
     assert ("update_status", ()) not in fake_transport.calls
 
 
+@pytest.mark.parametrize("source_unread", [False, True])
 async def test_update_running_elsewhere_is_followed(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry, fake_transport: FakeTransport
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    fake_transport: FakeTransport,
+    source_unread: bool,
 ) -> None:
-    """A check finds an update the web UI started: in progress until it ends, then cleared."""
+    """A check finds an update the web UI started: in progress until it ends, then cleared.
+
+    Also when the Hub could not read its update source.
+    """
     assert await async_setup_component(hass, "homeassistant", {})
     await setup(hass, mock_config_entry, fake_transport)
-    fake_transport.release_status = replace(BASE, state=UpdateState.RUNNING)
+    fake_transport.release_status = replace(
+        BASE, state=UpdateState.RUNNING, source_unread=source_unread
+    )
     fake_transport.progress = [replace(BASE, state=UpdateState.RUNNING)] * 3
     await hass.services.async_call(
         "homeassistant", "update_entity", {ATTR_ENTITY_ID: ENTITY}, blocking=True

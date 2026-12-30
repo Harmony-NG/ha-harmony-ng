@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -10,6 +11,7 @@ import pytest
 
 from custom_components.harmony_ng.pyharmonyng import (
     CommandAction,
+    HarmonyNgApiError,
     HarmonyNgConnectionError,
     HubStatus,
     KeyAction,
@@ -223,3 +225,25 @@ async def test_capabilities_follow_every_snapshot(client: MagicMock) -> None:
     on_snapshot(updated)
     assert seen == [updated]
     assert "device_state_reports" in transport.capabilities
+
+
+async def test_update_check_source_unread(client: MagicMock) -> None:
+    """The Hub's status comes back all the same, with the reason; other errors do not."""
+    known = UpdateStatus("2.2.0", "2.3.0", True, "2.3.0 is available", kernel_incomplete=True)
+    client.get_update_status = AsyncMock(return_value=known)
+    client.update_check = AsyncMock(
+        side_effect=HarmonyNgApiError("no internet", code=502, status="source_unread")
+    )
+    transport = make_transport()
+    status = await transport.update_check()
+    assert status == replace(known, message="no internet", source_unread=True)
+
+    client.get_update_status.side_effect = HarmonyNgConnectionError("gone")
+    with pytest.raises(HarmonyNgConnectionError, match="gone"):
+        await transport.update_check()
+
+    client.get_update_status.reset_mock(side_effect=True)
+    client.update_check.side_effect = HarmonyNgApiError("HTTP 502", code=502)
+    with pytest.raises(HarmonyNgApiError, match="HTTP 502"):
+        await transport.update_check()
+    client.get_update_status.assert_not_awaited()

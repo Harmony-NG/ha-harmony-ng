@@ -518,6 +518,13 @@ the run before. An install that was refused as busy follows whatever run the Hub
 follow ends, before the release check that follows it. The read-only `update_status` action is not used: it is admin
 only, while the pushed fields reach every role.
 
+**As built** (1.1.1, firmware after 4.1.3): `POST /api/update-check` answers `502` with `status` `source_unread` when
+the Hub could not read its update source. The transport then still reads `GET /api/update-status` and returns it with
+the reason as its `message`, so the entity shows the installed version, the kernel repair and an update that runs. The
+check counts as failed: the next one comes after 15 minutes, doubled each time up to 6 h, and again after 15 minutes
+once the Hub reconnected, changed its version or gave a good check. Any other failed check, a `502` of a proxy
+included, is retried every 15 minutes and leaves the entity as it was. Older firmware answers `200` in this case.
+
 `parallel_updates`: 0 on sensor, binary_sensor and event; 1 on remote, select, button and
 infrared, because the Hub serialises commands and a 409 would otherwise surface as an error.
 
