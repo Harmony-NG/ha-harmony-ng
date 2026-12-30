@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
 ### Fixed
 
 - Firmware update entity, with firmware after 4.1.3: that firmware answers with an error when it
@@ -490,7 +492,8 @@ event bus (`api_version` 2 or newer). Requires Home Assistant 2026.11.0 or newer
 - Harmony NG brand images served by the integration.
 - Quality scale `platinum`: every Bronze to Platinum rule done or exempt.
 
-[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Harmony-NG/ha-harmony-ng/compare/v0.1.17...v1.0.0
