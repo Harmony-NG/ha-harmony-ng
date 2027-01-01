@@ -33,9 +33,9 @@ from custom_components.harmony_ng.pyharmonyng import (
     PowerStep,
 )
 from homeassistant.components.select import (
-    ATTR_OPTION,
     DOMAIN as SELECT_DOMAIN,
-    SERVICE_SELECT_OPTION,
+    SelectService,
+    SelectServiceArgument,
 )
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.const import (
@@ -461,8 +461,8 @@ async def test_input_select(
     assert hass.states.get(TV_INPUT).state == STATE_UNKNOWN
     await hass.services.async_call(
         SELECT_DOMAIN,
-        SERVICE_SELECT_OPTION,
-        {ATTR_ENTITY_ID: TV_INPUT, ATTR_OPTION: "InputHdmi2"},
+        SelectService.SELECT_OPTION,
+        {ATTR_ENTITY_ID: TV_INPUT, SelectServiceArgument.OPTION: "InputHdmi2"},
         blocking=True,
     )
     assert fake_transport.commands()[-1] == (

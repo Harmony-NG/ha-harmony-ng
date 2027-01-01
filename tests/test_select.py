@@ -9,9 +9,9 @@ from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from syrupy.assertion import SnapshotAssertion
 
 from homeassistant.components.select import (
-    ATTR_OPTION,
     DOMAIN as SELECT_DOMAIN,
-    SERVICE_SELECT_OPTION,
+    SelectService,
+    SelectServiceArgument,
 )
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant
@@ -48,8 +48,8 @@ async def test_select(
 
     await hass.services.async_call(
         SELECT_DOMAIN,
-        SERVICE_SELECT_OPTION,
-        {ATTR_ENTITY_ID: ENTITY, ATTR_OPTION: "Watch TV"},
+        SelectService.SELECT_OPTION,
+        {ATTR_ENTITY_ID: ENTITY, SelectServiceArgument.OPTION: "Watch TV"},
         blocking=True,
     )
     fake_transport.push(load_frames("ws_activity_switch")[0])
@@ -58,8 +58,8 @@ async def test_select(
 
     await hass.services.async_call(
         SELECT_DOMAIN,
-        SERVICE_SELECT_OPTION,
-        {ATTR_ENTITY_ID: ENTITY, ATTR_OPTION: "PowerOff"},
+        SelectService.SELECT_OPTION,
+        {ATTR_ENTITY_ID: ENTITY, SelectServiceArgument.OPTION: "PowerOff"},
         blocking=True,
     )
     assert fake_transport.commands() == [("start_activity", ("123456",)), ("power_off", ())]

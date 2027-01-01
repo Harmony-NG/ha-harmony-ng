@@ -24,14 +24,9 @@ from custom_components.harmony_ng.pyharmonyng import (
     Inventory,
 )
 from homeassistant.components.remote import (
-    ATTR_ACTIVITY,
-    ATTR_COMMAND,
-    ATTR_DELAY_SECS,
-    ATTR_DEVICE,
-    ATTR_HOLD_SECS,
-    ATTR_NUM_REPEATS,
     DOMAIN as REMOTE_DOMAIN,
-    SERVICE_SEND_COMMAND,
+    RemoteService,
+    RemoteServiceArgument,
 )
 from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_OFF, SERVICE_TURN_ON, Platform
 from homeassistant.core import HomeAssistant
@@ -116,13 +111,13 @@ async def test_turn_on_and_off(
     await hass.services.async_call(
         REMOTE_DOMAIN,
         SERVICE_TURN_ON,
-        {ATTR_ENTITY_ID: ENTITY, ATTR_ACTIVITY: "Watch TV"},
+        {ATTR_ENTITY_ID: ENTITY, RemoteServiceArgument.ACTIVITY: "Watch TV"},
         blocking=True,
     )
     await hass.services.async_call(
         REMOTE_DOMAIN,
         SERVICE_TURN_ON,
-        {ATTR_ENTITY_ID: ENTITY, ATTR_ACTIVITY: "234567"},
+        {ATTR_ENTITY_ID: ENTITY, RemoteServiceArgument.ACTIVITY: "234567"},
         blocking=True,
     )
     await hass.services.async_call(
@@ -138,7 +133,7 @@ async def test_turn_on_and_off(
         await hass.services.async_call(
             REMOTE_DOMAIN,
             SERVICE_TURN_ON,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_ACTIVITY: "Nope"},
+            {ATTR_ENTITY_ID: ENTITY, RemoteServiceArgument.ACTIVITY: "Nope"},
             blocking=True,
         )
 
@@ -176,13 +171,13 @@ async def test_send_command(
     with patch("custom_components.harmony_ng.remote.asyncio.sleep", sleep):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
+            RemoteService.SEND_COMMAND,
             {
                 ATTR_ENTITY_ID: ENTITY,
-                ATTR_COMMAND: ["volumeup", "Mute"],
-                ATTR_DEVICE: "LG OLED TV",
-                ATTR_NUM_REPEATS: 2,
-                ATTR_DELAY_SECS: 0.1,
+                RemoteServiceArgument.COMMAND: ["volumeup", "Mute"],
+                RemoteServiceArgument.DEVICE: "LG OLED TV",
+                RemoteServiceArgument.NUM_REPEATS: 2,
+                RemoteServiceArgument.DELAY_SECS: 0.1,
             },
             blocking=True,
         )
@@ -204,12 +199,12 @@ async def test_send_command_hold(
     with patch("custom_components.harmony_ng.remote.asyncio.sleep", sleep):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
+            RemoteService.SEND_COMMAND,
             {
                 ATTR_ENTITY_ID: ENTITY,
-                ATTR_COMMAND: ["VolumeUp", "VolumeDown"],
-                ATTR_DEVICE: "70321456",
-                ATTR_HOLD_SECS: 1.5,
+                RemoteServiceArgument.COMMAND: ["VolumeUp", "VolumeDown"],
+                RemoteServiceArgument.DEVICE: "70321456",
+                RemoteServiceArgument.HOLD_SECS: 1.5,
             },
             blocking=True,
         )
@@ -228,22 +223,30 @@ async def test_send_command_errors(
     with pytest.raises(ServiceValidationError, match="device is required"):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_COMMAND: ["VolumeUp"]},
+            RemoteService.SEND_COMMAND,
+            {ATTR_ENTITY_ID: ENTITY, RemoteServiceArgument.COMMAND: ["VolumeUp"]},
             blocking=True,
         )
     with pytest.raises(ServiceValidationError, match="No device named Nope"):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_COMMAND: ["VolumeUp"], ATTR_DEVICE: "Nope"},
+            RemoteService.SEND_COMMAND,
+            {
+                ATTR_ENTITY_ID: ENTITY,
+                RemoteServiceArgument.COMMAND: ["VolumeUp"],
+                RemoteServiceArgument.DEVICE: "Nope",
+            },
             blocking=True,
         )
     with pytest.raises(ServiceValidationError, match="has no command named Play"):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_COMMAND: ["Play"], ATTR_DEVICE: "LG OLED TV"},
+            RemoteService.SEND_COMMAND,
+            {
+                ATTR_ENTITY_ID: ENTITY,
+                RemoteServiceArgument.COMMAND: ["Play"],
+                RemoteServiceArgument.DEVICE: "LG OLED TV",
+            },
             blocking=True,
         )
     assert fake_transport.commands() == []
@@ -252,8 +255,12 @@ async def test_send_command_errors(
     with pytest.raises(HomeAssistantError, match="busy"):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_COMMAND: ["VolumeUp"], ATTR_DEVICE: "LG OLED TV"},
+            RemoteService.SEND_COMMAND,
+            {
+                ATTR_ENTITY_ID: ENTITY,
+                RemoteServiceArgument.COMMAND: ["VolumeUp"],
+                RemoteServiceArgument.DEVICE: "LG OLED TV",
+            },
             blocking=True,
         )
     fake_transport.errors["start_activity"] = HarmonyNgConnectionError("dropped")
@@ -261,7 +268,7 @@ async def test_send_command_errors(
         await hass.services.async_call(
             REMOTE_DOMAIN,
             SERVICE_TURN_ON,
-            {ATTR_ENTITY_ID: ENTITY, ATTR_ACTIVITY: "Watch TV"},
+            {ATTR_ENTITY_ID: ENTITY, RemoteServiceArgument.ACTIVITY: "Watch TV"},
             blocking=True,
         )
 
@@ -330,8 +337,12 @@ async def test_device_remotes(
     with patch("custom_components.harmony_ng.remote.asyncio.sleep", sleep):
         await hass.services.async_call(
             REMOTE_DOMAIN,
-            SERVICE_SEND_COMMAND,
-            {ATTR_ENTITY_ID: TV, ATTR_COMMAND: ["Mute"], ATTR_HOLD_SECS: 0.5},
+            RemoteService.SEND_COMMAND,
+            {
+                ATTR_ENTITY_ID: TV,
+                RemoteServiceArgument.COMMAND: ["Mute"],
+                RemoteServiceArgument.HOLD_SECS: 0.5,
+            },
             blocking=True,
         )
     await hass.services.async_call(DOMAIN, SERVICE_SYNC, {ATTR_ENTITY_ID: TV}, blocking=True)

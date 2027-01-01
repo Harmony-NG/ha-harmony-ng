@@ -19,8 +19,8 @@ from custom_components.harmony_ng.pyharmonyng import (
 )
 from homeassistant.components.update import (
     DOMAIN as UPDATE_DOMAIN,
-    SERVICE_INSTALL,
     UpdateEntityFeature,
+    UpdateService,
 )
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant
@@ -65,7 +65,7 @@ async def setup(
 async def install(hass: HomeAssistant) -> None:
     """Call the install action and wait for it."""
     await hass.services.async_call(
-        UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
+        UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
     )
 
 
