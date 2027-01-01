@@ -109,7 +109,12 @@ async def test_receiver(
 
     received: list[Any] = []
     entity = hass.data["entity_components"]["infrared"].get_entity(RECEIVER)
-    entity.async_subscribe_received_signal(received.append)
+
+    def _recognize(signal: Any) -> bool:
+        received.append(signal)
+        return True
+
+    entity.async_subscribe_received_signal(_recognize)
     fake_transport.push_frames("ws_ir_received")
     await hass.async_block_till_done()
     assert hass.states.get(RECEIVER).state != "unknown"
