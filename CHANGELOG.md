@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Infrared receiver, on Home Assistant 2027.1 and later: its state, the time of the last signal,
   changes only when an integration that listens to it recognizes the signal. This is a change in
   Home Assistant; before, every captured signal changed it.
+- **Marketplace connectivity filter** - the manifest declares `infrared` and `network`.
 
 ## [1.1.1] - 2026-12-30
 

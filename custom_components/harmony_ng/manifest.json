@@ -8,6 +8,10 @@
     "@alexdelprete"
   ],
   "config_flow": true,
+  "connectivity": [
+    "infrared",
+    "network"
+  ],
   "dependencies": [
     "remote"
   ],
