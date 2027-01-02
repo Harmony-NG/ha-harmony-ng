@@ -16,7 +16,7 @@ from custom_components.harmony_ng.pyharmonyng import (
     HarmonyNgBusyError,
     Snapshot,
 )
-from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, ButtonService
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -34,7 +34,7 @@ def only_button() -> None:
 
 async def press(hass: HomeAssistant, entity_id: str) -> None:
     await hass.services.async_call(
-        BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: entity_id}, blocking=True
+        BUTTON_DOMAIN, ButtonService.PRESS, {ATTR_ENTITY_ID: entity_id}, blocking=True
     )
 
 

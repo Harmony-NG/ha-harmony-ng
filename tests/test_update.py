@@ -17,7 +17,7 @@ from custom_components.harmony_ng.pyharmonyng import (
     Snapshot,
     UpdateStatus,
 )
-from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN, SERVICE_INSTALL
+from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN, UpdateService
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -70,13 +70,13 @@ async def test_versions_and_install(
     fake_transport.errors["update_apply"] = HarmonyNgBusyError("busy")
     with pytest.raises(HomeAssistantError, match="busy"):
         await hass.services.async_call(
-            UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
+            UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
         )
     assert hass.states.get(ENTITY).attributes["in_progress"] is False
     del fake_transport.errors["update_apply"]
 
     await hass.services.async_call(
-        UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
+        UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
     )
     assert ("update_apply", ()) in fake_transport.commands()
     assert hass.states.get(ENTITY).attributes["in_progress"] is False

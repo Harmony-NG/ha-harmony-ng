@@ -18,7 +18,7 @@ from custom_components.harmony_ng.pyharmonyng import (
     UpdateState,
     UpdateStatus,
 )
-from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN, SERVICE_INSTALL
+from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN, UpdateService
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -81,7 +81,7 @@ async def setup(hass: HomeAssistant, entry: MockConfigEntry, fake_transport: Fak
 
 def start_install(hass: HomeAssistant) -> asyncio.Task[Any]:
     call: Coroutine[Any, Any, Any] = hass.services.async_call(
-        UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
+        UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
     )
     return hass.async_create_background_task(call, "install")
 
@@ -224,7 +224,7 @@ async def test_update_started_elsewhere(
     assert in_progress(hass)
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
-            UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
+            UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: ENTITY}, blocking=True
         )
 
     fake_transport.release_status = replace(OFFER, state=UpdateState.FAILED, error="[-] x")
