@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2027-01-02
+
 ### Changed
 
 - Infrared receiver, on Home Assistant 2027.1 and later: its state, the time of the last signal,

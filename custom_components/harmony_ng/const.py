@@ -7,7 +7,7 @@ from typing import Final
 from homeassistant.const import Platform
 
 DOMAIN: Final = "harmony_ng"
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 
 MANUFACTURER: Final = "Logitech"
 MODEL_HUB: Final = "Harmony Hub"
